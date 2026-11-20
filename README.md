@@ -1,0 +1,29 @@
+# DIS Render Tool
+
+Blender-Erweiterung, die Marketing-Produktrenderings der D.I.S Germany GmbH automatisiert:
+STEP-Datei → Studio-Vorlage → automatische Rahmung und Materialien → 32 PNGs mit festem Namensschema.
+
+Stand: Grundgerüst (v0.1 in Arbeit). Hintergründe und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Voraussetzungen
+- Blender **5.2 LTS** (andere Versionen werden aktuell nicht unterstützt)
+- Erweiterung **STEP Importer** (Clonephaze): Blender → Bearbeiten → Einstellungen → Erweiterungen → „STEP Importer“ suchen und installieren
+
+## Installation (Entwicklung)
+Zip bauen und in Blender per Drag & Drop oder „Von Datenträger installieren“ einspielen:
+
+```
+blender --factory-startup --command extension build --source-dir dis_render --output-dir dist
+```
+
+Danach erscheint im 3D-Viewport in der Seitenleiste (Taste N) der Reiter **DIS Render**.
+
+## Tests
+```
+blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py
+```
+Tests mit lokalen Daten (Vorlage, STEP-Beispiele unter `D:\Marketing`) werden übersprungen, wenn die Dateien fehlen.
+
+## Konfiguration
+Firmenweite Werte: `dis_render/config/defaults.toml`. Rechnerspezifisches (z. B. Pfad zum Produktkatalog)
+gehört in eine eigene `config.toml` (siehe `dis_render/core/config.py`), nicht in die Defaults.

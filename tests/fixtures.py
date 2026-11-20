@@ -1,0 +1,22 @@
+"""Local test data (not in the repo). Override with environment variables."""
+import os
+from pathlib import Path
+
+from dis_render.core.config import load_config
+
+
+def _path(env: str, default: str) -> Path:
+    return Path(os.environ.get(env, default))
+
+
+TEMPLATE = _path("DIS_TEST_TEMPLATE", load_config()["paths"]["template"])
+STEP_931 = _path(
+    "DIS_TEST_STEP_931",
+    "D:/Marketing/931_Faraday_Cups/931-S7-09-00026_B-01_FaradayCup_30mm/Objekt-Files/"
+    "931-S7-09-00026-B-01 - Faraday Cup, 30mm.step",
+)
+STEP_922 = _path(
+    "DIS_TEST_STEP_922",
+    "D:/Marketing/922_Electrostatic_Deflectors/922-S7-09-00003_B-01_Deflector_ISO-F100/Objekt-Files/"
+    "922-S7-09-00003-B-01 - Deflector Assembly ISO-F100.STEP",
+)

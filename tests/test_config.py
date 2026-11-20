@@ -1,0 +1,96 @@
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from dis_render.core import config
+from fixtures import TEMPLATE
+
+
+class TestDefaults(unittest.TestCase):
+    def setUp(self):
+        self.cfg = config.load_config()
+
+    def test_cameras(self):
+        cams = self.cfg["cameras"]
+        suffixes = [c["suffix"] for c in cams]
+        self.assertEqual(len(suffixes), len(set(suffixes)))
+        enabled = [c["suffix"] for c in cams if c["enabled"]]
+        self.assertEqual(
+            enabled,
+            ["Front", "Front_Left", "Front_Right", "Front_Top", "ISO_Left", "ISO_Right", "Top", "Side"],
+        )
+        self.assertEqual([c["suffix"] for c in cams if c.get("top_view")], ["Top"])
+
+    def test_backgrounds(self):
+        bgs = {b["name"]: b["index"] for b in self.cfg["backgrounds"]}
+        self.assertEqual(bgs, {"Grey": 0, "Bright": 2, "Blue": 3, "Transparent": 4})
+
+    def test_patterns(self):
+        n = self.cfg["naming"]
+        for ok in ("931-S7-09-00026", "922-S7-10-00001"):
+            self.assertRegex(ok, n["article_pattern"])
+        for bad in ("931-S7-9-00026", "931-S7-09-00026_B-01", "S7-09-00026"):
+            self.assertIsNone(re.match(n["article_pattern"], bad), bad)
+        self.assertRegex("B-01", n["revision_pattern"])
+        self.assertIsNone(re.match(n["revision_pattern"], "UE"))
+        self.assertEqual(re.match(n["category_folder_pattern"], "931_Faraday_Cups").group(1), "931")
+
+    def test_file_names(self):
+        n = self.cfg["naming"]
+        ids = {"article": "922-S7-09-00003", "revision": "B-01"}
+        self.assertEqual(
+            n["render_file"].format(**ids, background="Blue", camera="Front"),
+            "922-S7-09-00003_B-01_Blue_Front.png",
+        )
+        self.assertEqual(
+            n["project_folder"].format(article="931-S7-09-00026", revision="B-01", short_name="FaradayCup_30mm"),
+            "931-S7-09-00026_B-01_FaradayCup_30mm",
+        )
+        self.assertEqual(n["blend_file"].format(**ids), "922-S7-09-00003_B-01.blend")
+
+
+class TestOverrides(unittest.TestCase):
+    def test_merge_tables_replace_lists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "override.toml"
+            path.write_text(
+                '[framing]\nbottom = 0.1\n[materials]\npresets = ["Copper"]\n', encoding="utf-8"
+            )
+            cfg = config.load_config(path)
+        self.assertEqual(cfg["framing"]["bottom"], 0.1)
+        self.assertEqual(cfg["framing"]["target_size"], 0.4)  # untouched key kept
+        self.assertEqual(cfg["materials"]["presets"], ["Copper"])
+
+    def test_env_var(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "env.toml"
+            path.write_text('[paths]\ncatalog = "X:/catalog.xlsx"\n', encoding="utf-8")
+            old = os.environ.get(config.ENV_VAR)
+            os.environ[config.ENV_VAR] = str(path)
+            try:
+                cfg = config.load_config()
+            finally:
+                if old is None:
+                    del os.environ[config.ENV_VAR]
+                else:
+                    os.environ[config.ENV_VAR] = old
+        self.assertEqual(cfg["paths"]["catalog"], "X:/catalog.xlsx")
+
+
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestTemplateMatchesConfig(unittest.TestCase):
+    """Names in defaults.toml must exist in STUDIO_DIS.blend (read without opening it)."""
+
+    def test_names_exist(self):
+        import bpy
+
+        cfg = config.load_config()
+        with bpy.data.libraries.load(str(TEMPLATE)) as (data_from, _):
+            objects = set(data_from.objects)
+            collections = set(data_from.collections)
+        t = cfg["template"]
+        for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"]]:
+            self.assertIn(name, objects)
+        self.assertIn(t["product_collection"], collections)

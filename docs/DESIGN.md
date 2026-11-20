@@ -1,0 +1,323 @@
+# DIS Render Tool – Design-Dokument
+
+Stand: 20.11.2026 · Autor: Nathan Richter (Marketing, D.I.S Germany GmbH) mit Claude (Cowork)
+
+Dieses Dokument hält **alle bisher getroffenen Entscheidungen, das „Warum“ dahinter, die verifizierten Fakten zur Studio-Vorlage und die Analyse-Ergebnisse** fest. Es ist die ausführliche Referenz zur kompakten `CLAUDE.md`.
+
+---
+
+## 0. Zweck
+
+Ein Werkzeug, das Nathans manuellen Blender-Workflow für Marketing-Produktrenderings automatisiert:
+STEP-Datei vom Konstrukteur rein → fertige, einheitlich gerahmte PNG-Renderings (8 Kameras × 4 Hintergründe) mit korrektem Dateinamen raus.
+Das Tool soll **auch von Kollegen ohne Blender-Erfahrung** bedienbar sein.
+
+## 1. Ist-Workflow (heute, manuell)
+
+1. Konstrukteur liefert `.STEP` (SolidWorks), oft mit PDF (Spezifikation, Ansichten).
+2. Import mit dem kostenlosen Add-on **STEP Importer** (extensions.blender.org/add-ons/step-importer) in eine Kopie von `STUDIO_DIS.blend`.
+3. Produkt skalieren/positionieren: Unterkante auf den Cyclorama-Boden, genug „Fleisch“ ringsum für spätere Zuschnitte (PowerPoint, Social Media, Druck).
+4. Kameras teilweise nachjustieren (Zoom/Shift der ISO-/Draufsicht-Kamera, Zielpunkt-Höhe).
+5. Materialien ersetzen: Metall-Presets aus einem älteren Projekt appenden, Texturen neu verknüpfen.
+6. Pro Kamera × Hintergrund mit F12 rendern und manuell benennen/speichern.
+
+Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Keramik), 32 manuelle Renders + Benennung.
+
+## 2. Anforderungen
+
+### v0.1 (Bilder – Priorität)
+- Projekt anlegen (Ordnerstruktur, Kopie der Vorlage), Produktauswahl aus dem Produktkatalog (Excel).
+- STEP-Import über den STEP Importer.
+- Automatische Normierung + Rahmung pro Kamera (Regeln in §6).
+- Materialvorschläge nach Regeln (§7), Korrektur per Liste/Dropdown, zentrale Materialbibliothek (§8).
+- Rendering: 8 Kameras × 4 Hintergründe, Dateinamen automatisch (§5), im Hintergrund (Blender bleibt bedienbar) und als Stapel.
+- Schnelle Vorschau (Kontaktabzug aller Kameras, niedrige Auflösung/Samples) vor dem finalen Render.
+- Bedienbar für Laien: Schritt-für-Schritt-Assistent im N-Panel.
+- Läuft auf Nathans PC und ggf. Kollegen-PCs (RTX, OptiX).
+
+### v0.2
+- **Schnittansichten** („Cut“; heute manuell mit Boolean-„Cut Object“, Ausgabe z. B. in `Medien-Output/Cut_Top_Right/…_Cut.png`).
+
+### v0.3
+- **Turntables**: Vorlage hat bereits Frames 1–300 @ 60 fps (= 5 s). Bildsequenz nach `Render/`, MP4 nach `Medien-Output/` (bisherige Beispiele: `…-Rotation.mp4`).
+
+### Später / nice to have
+- Stapelliste aus Katalogspalte „Rendering yes/no?“ (Projekt-Scope enthält „edit actual renderings from all products“).
+- PDF-Textauswertung als Zusatzindiz für Materialien.
+- Farbkonvention mit den Konstrukteuren (z. B. feste SolidWorks-Farbe für Keramik) – Nathan hält das für machbar, aber erst später.
+- Vorlage/Bibliothek/Katalog auf Netzlaufwerk (aktuell alles lokal, für die Entwicklung irrelevant).
+
+## 3. Architektur-Entscheidungen (mit Begründung)
+
+| # | Entscheidung | Warum |
+|---|---|---|
+| D1 | **Blender-Add-on (Extension)** statt eigenständiger App | Blender ist ohnehin installiert; ein Assistent im Panel ist für Laien ausreichend; keine zweite Laufzeitumgebung. |
+| D2 | **Drei Schichten:** `core` (reines bpy, ohne UI) · `ui` (Assistent im N-Panel) · Hintergrund-Rendering (separater `blender -b`-Prozess) | Kern testbar und headless/stapelfähig; UI bleibt beim Rendern bedienbar; derselbe Kern dient Panel, CLI und Stapel. |
+| D3 | **Blender 5.2 LTS festschreiben** (Nathan nutzt 5.2.3 LTS) | API-Unterschiede zu 4.x (siehe §11), Dateiformat 5.x; alle Render-PCs brauchen dieselbe Version. |
+| D4 | **Import über den STEP Importer**, Import-Schicht austauschbar (Fallback: Cascadio direkt) | Nathans bewährtes Werkzeug; liefert Teilenamen + verschachtelte Baugruppen-Collections. Add-on nutzt intern Cascadio (OpenCascade → glTF → Blender-glTF-Import). |
+| D5 | **Produkt immer in Collection `OBJEKT`** einsortieren | Light Linking: Objektlichter beleuchten nur `OBJEKT` (§4). Sonst fehlt das Hauptlicht. |
+| D6 | **Produktgröße normieren** (größte Abmessung ≈ 0,4 m, wie bisher 0,36–0,42 m) **+ Rahmung pro Kamera über Zoom und Lens Shift** | Licht/Reflexe der Studio-Vorlage sind auf diese Größe abgestimmt. Zoom (Brennweite/Ortho-Scale) und Shift sind reine Bildausschnitte – Perspektive und Licht ändern sich nicht. Nathan macht das heute schon manuell (ISO Ortho 1,7→1,3 + Shift −0,04; Draufsicht 1,5→1,2; Zielpunkt 0,05→0,015). |
+| D7 | **Unterkante in allen Ansichten (außer Draufsicht) bei 9 % Bildhöhe** | Nathans Anforderung „perspektivübergreifend gleicher Abstand zur Unterkante“; gemessen in bisherigen Renderings ≈ 8,5–9 %. |
+| D8 | **Produkthöhe ≈ 50 % der Bildhöhe, bei schmalen hohen Produkten bis ≈ 80 %** | Nathans Entscheidung; bisherige Renderings 45–55 %. Viel Rand für Zuschnitte; hohe Produkte (Faraday Cups) werden vom Marketing ohnehin hochkant eingebaut. |
+| D9 | **Materialzuordnung pro Teil (nicht pro Farbe)**, regelbasiert, mit „unsicher“-Markierung und manueller Korrektur | Normteile haben oft dieselbe Farbe wie Gehäuseteile; manche STEPs haben für alle Teile dieselbe SolidWorks-Standardfarbe (§7). |
+| D10 | **Isolatoren werden immer als Stahl gerendert** | Nathans Entscheidung (deckt sich mit beiden Beispielprojekten). |
+| D11 | **Zentrale Materialbibliothek** (`.blend`) mit Stainless Steel, Stainless Steel.001, Copper, Copper Dark; beim Anhängen vorhandene Datenblöcke wiederverwenden | Heute: Texturpfade je Projekt unterschiedlich (3 Varianten, teils absolute `D:/`-Pfade), Node-Groups vermehren sich bei jedem Append (`.001`–`.003`). Nathan: zentrale Einbettung ist sinnvoll. |
+| D12 | **Alle firmenspezifischen Einstellungen in Konfigurationsdatei** (TOML; `tomllib` ist in Blenders Python 3.13 enthalten) | Kameras, Hintergründe, Namensschema, Randwerte, Materialregeln änderbar ohne Code. |
+| D13 | **Pro Produkt eine Sidecar-Datei** (JSON im Projektordner) mit Materialzuordnung, Drehung, Overrides | Neuer Stand/Revision mit einem Klick neu rendern; Korrekturen gehen nicht verloren. |
+| D14 | **Orientierung**: Import-Ausrichtung übernehmen, Prüfung über Kontaktabzug aller Kameras, Dreh-Knöpfe (±90° um X/Y/Z) | Nathan entscheidet heute per PDF/Bauchgefühl – automatisch nicht zuverlässig lösbar. |
+| D15 | **Privates Git-Repo (GitHub)**; CAD-Daten, Renderings und Texturen bleiben draußen | Versionierung/Verteilung; STEP/PDF/PNG vertraulich und groß; Poliigon-Lizenz + Größe. |
+| D16 | Konventionen: Code, Bezeichner, Commits **Englisch**; UI-Texte **Deutsch**; Kommunikation mit Nathan Deutsch | Nutzer sind deutschsprachig; Code bleibt international lesbar. (Annahme – änderbar.) |
+
+## 4. Verifizierte Fakten: `STUDIO_DIS.blend`
+
+Pfad: `D:\Marketing\Vorlage Produktrendering\STUDIO_DIS.blend` (gespeichert mit 5.x, zstd-komprimiert, Header `BLENDER17-01v0500`).
+
+**Collections:** `STUDIO_DIS_DEFAULT` → `KAMERAS`, `LICHT` (→ `OBJEKTBELEUCHTUNG` (→ `REFLEX`), `HINTERGRUNDBELEUCHTUNG`), `EMPTIES`, `HINTERGRUND` (`Cylorama` – sic, ohne „c“), `OBJEKT` (enthält Platzhalter `Test Monkey` → beim Import entfernen/ausblenden).
+
+**Light Linking (kritisch):**
+- Fülllicht, Hauptlicht, Oberlicht, Streiflicht, Linker/Rechter Reflexstreifen → Empfänger nur Collection `OBJEKT`.
+- Hintergrundbeleuchtung links/rechts/Rückwand/Objekt-Spot → Empfänger nur `HINTERGRUND`.
+- Keine Blocker-Collections → alle Objekte werfen Schatten. Bodenschatten entstehen daher nur durch die Hintergrundlichter.
+
+**Cyclorama:** Boden bei **Z = −0,3125 m** (tiefster Vertex; im Tool dynamisch aus dem Mesh lesen, nicht hart codieren). Geometry-Nodes-Modifier `GeometryNodes` mit Node-Group `Hintergrundauswahl` (nur „Set Material Index“). Eingang **`Socket_2` = „Ausgewählter Hintergrund“** (Int 0–255). Materialien:
+`0 - Anthracite BG` · `1 - Neutral White BG` (ungenutzt) · `2 - Warm White BG` · `3 - DIS Dark Blue BG` · `4 - Transparent BG` (Principled, Alpha 0 → Cyclorama komplett unsichtbar, kein Bodenschatten).
+
+**Kameras** (alle außer der Draufsicht mit Track-To auf Empty `Target Cameras` bei (0, 0, 0,05); die Draufsicht schaut ohne Constraint senkrecht nach unten):
+
+| Kamera | Typ | Position | Optik |
+|---|---|---|---|
+| Frontansicht | Persp | (0, −3,5, 0) | 80 mm, Sensor 36 mm, Fit Auto |
+| Frontansicht links | Persp | (−1,5, −3,162, 0) | 80 mm |
+| Frontansicht rechts | Persp | (1,5, −3,162, 0) | 80 mm |
+| Hauptkamera | Persp | (0, −3,378, 1,0) | 80 mm (hat doppelten Track-To) |
+| Seitenkamera | Persp | (3,5, 0, 0) | 80 mm |
+| Rückkamera | Persp | (0, 3,5, 0) | 80 mm – wird nicht genutzt, deckt Cyclorama nicht vollständig ab |
+| ISO-Ansicht links/rechts | Ortho | (∓2,375, −2,375, 1,0045) per Driver | Ortho-Scale 1,7; Custom Prop `a` = 2,375, Driver hält Abstand 3,5 m (Skript im Textblock `Text`) |
+| Orthografische Draufsicht | Ortho | (0, 0, 3,5) | Ortho-Scale 1,5 |
+
+Einige Kameras haben zusätzliche leere Track-To-Constraints ohne Ziel (harmlos).
+Lage der Bodenmitte im Bild (von unten), Vorlage unverändert: Front/Seite/Front L/R 9,0 % · Hauptkamera 11,8 % · ISO 13,5 % · Draufsicht 50 %.
+
+**Render:** Cycles, GPU, 500 Samples, Adaptive Threshold 0,03, Denoising (OptiX), Light Tree an, 4000×2250 @ 100 %, PNG RGBA 8 bit, Compression 15, **Film Transparent immer an**, AgX / Look None. Frames 1–300 @ 60 fps.
+**Compositor** (`scene.compositing_node_group` „Compositor Nodes“): Render Layers → Glare (Fog Glow, Strength 0,1) → RGB Curves → Lens Distortion (Dispersion 0,008) → Output.
+**World:** zwei Environment-Texture-Nodes **ohne Bild** (Nathan weiß nicht, ob gewollt) → tragen nichts bei; so lassen.
+
+## 5. Konventionen: Kameras, Hintergründe, Namen, Ordner
+
+**Kamera → Bildname** (Rückkamera standardmäßig aus):
+
+| Kamera | Suffix |
+|---|---|
+| Frontansicht | `Front` |
+| Frontansicht links | `Front_Left` |
+| Frontansicht rechts | `Front_Right` |
+| Hauptkamera | `Front_Top` |
+| ISO-Ansicht links | `ISO_Left` |
+| ISO-Ansicht rechts | `ISO_Right` |
+| Orthografische Draufsicht | `Top` |
+| Seitenkamera | `Side` |
+| (Rückkamera) | (`Back`) |
+
+**Hintergrund → Index → Name:** Grey = 0 · Bright = 2 · Blue = 3 · Transparent = 4.
+
+**Renderdatei:** `<Artikelnummer>_<Revision>_<Farbe>_<Kamera>.png` → z. B. `922-S7-09-00003_B-01_Blue_Front.png`.
+**Ohne** Kurznamen (sonst zu lang) – Nathans Entscheidung. Ältere Projekte weichen ab (deutsche Namen, Kurzname im Dateinamen) → nicht nachbauen.
+
+**Projektordner:** `<Artikelnummer>_<Revision>_<Kurzname>` → z. B. `931-S7-09-00026_B-01_FaradayCup_30mm` (Kurzname, damit man im Überordner sieht, welches Produkt es ist). Kurzname vom Tool vorschlagen (aus Katalogbezeichnung, CamelCase/Unterstriche), vom Nutzer editierbar.
+Liegt im Kategorieordner `D:\Marketing\<Klasse>_<Name>\` (z. B. `931_Faraday_Cups`, `922_Electrostatic_Deflectors`; Ausnahmen existieren: `Slit System`, `Type M`, `951_ARIS`) → vorhandenen Ordner per Präfix `931_` finden, sonst anlegen.
+
+**Inhalt Projektordner:** `<Artikelnummer>_<Revision>.blend` · `Medien-Output/` (fertige Bilder) · `Objekt-Files/` (STEP, PDF; die dort liegenden `.gltf/.bin` stammen von früheren Importen – STEP Importer 1.2.1 legt keine mehr ab, §15) · `Render/` (Bildsequenzen für Videos).
+
+**Formate:** Artikelnummer `^\d{3}-S7-\d{2}-\d{5}$` (meist `S7-09`, Motorsteuerungen `S7-10`). Revision `^[A-Z]-\d{2}$` (in der Praxis `[A-Z]-01`; „UE“ ist irrelevant).
+
+## 6. Platzierung & Rahmung (Spezifikation)
+
+### Messdaten aus bisherigen transparenten Renderings (4 Produkte, 24 Bilder)
+- Unterkante: Front/Seite/Front L/R 8,1–8,8 % · Front_Top 10,7–11,3 % · ISO 8,5–10,4 % (Ausreißer 17,2 %).
+- Produkthöhe: 45–57 % der Bildhöhe; oben frei 34–45 %.
+- Produktbreite: 8–35 %; links ≈ rechts (horizontal zentriert), seitlich je 32–46 % frei.
+- Draufsicht: zentriert, keine einheitliche Regel erkennbar (größte Ausdehnung 41–63 % der Bildhöhe).
+Rohdaten: §14.
+
+### Algorithmus (v0.1)
+1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; `Test Monkey` entfernen/ausblenden.
+2. **Normieren:** Bounding Box aus evaluierten Mesh-Vertices (Welt), Produkt um Boden-Mittelpunkt so skalieren, dass größte Abmessung ≈ 0,4 m (Konfig). XY-Mitte auf (0, 0), Unterkante auf Cyclorama-Boden.
+3. **Silhouette:** konvexe Hülle aller Vertices (z. B. `bmesh.ops.convex_hull`) einmal berechnen → schnelle Projektion.
+4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Hülle. Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
+5. **Pro Kamera** (außer Draufsicht): Zoom (Persp: `lens`; Ortho: `ortho_scale`) so wählen, dass die Silhouettenhöhe = `h_ziel`, **aber** Breite ≤ `w_max` (Default 60 %, kalibrieren) – dann breitenbegrenzt. Danach `shift_y`, sodass der tiefste Punkt bei 9 % liegt, und `shift_x` zur horizontalen Zentrierung. Projektion via `bpy_extras.object_utils.world_to_camera_view`; bei Persp iterativ (Bisektion), da Zoom und Shift nicht exakt linear wirken.
+6. **Draufsicht:** zentriert (shift_x/shift_y); Default: gleicher Maßstab (Pixel pro Meter) wie Frontansicht, begrenzt auf ≤ 60 % Breite / ≤ 80 % Höhe – mit Nathan kalibrieren.
+7. Kamerapositionen, Track-To und Zielpunkt **nicht** verändern (Licht/Perspektive bleiben wie in der Vorlage). Werte pro Kamera im Sidecar speichern.
+8. Plausibilitätsprüfung + Warnung, wenn ein Teil das Bild verlässt oder unter dem Boden liegt.
+
+## 7. Materialzuordnung
+
+### Ziel-Presets
+`Stainless Steel` (glänzend, für Normteile) · `Stainless Steel.001` (weniger reflektierend, für generische/eigene Metallteile) · `Copper` · `Copper Dark`. Andere Farben bleiben, weil sie gewollt sind.
+
+### Befund aus den Beispielprojekten (STEP-Originalfarben vs. Nathans finale Zuordnung)
+- **922-S7-09-00003_B-01 (Deflector ISO-F100):** Im STEP haben **alle 148 Teile dieselbe Farbe** (0,591 / 0,638 / 0,855 = SolidWorks-Standard-Blaugrau, „keine Darstellung zugewiesen“) → Farbe ohne Aussage, nur Namen helfen. Normteile (ISO 4762, ISO 7092, ISO 7380, KerbKonus, Power push-on Contact, Connecting Pin, Name Plate) → Stainless Steel. Eigene Teile `922-S7-01-…` (Kammer, Deckel, Elektroden, Adapterflansch, **Insulator**) → Stainless Steel.001. Verdeckte Teile (Copper Gaskets, KF-Zentrierringe, innere Schrauben) blieben unverändert (irrelevant, nicht sichtbar).
+- **931-S7-09-00026_B-01 (Faraday Cup 30 mm):** Kupferrot (0,672 / 0,184 / 0,112) → Copper (Base Solid, Cup, Aperture). Dunkles Kupfer (0,25 / 0,10 / 0,093) → Copper Dark. Cremeweiß (1,0 / 0,888 / 0,784 – eigentlich Keramik) bei Insulator Ring/Insulating Spacer → Stainless Steel. Fast-Weiß (0,973 / 0,965 / 1,0) Insulating bush: 4× Original, 2× Stainless Steel.001 (inkonsistent → jetzt Regel D10: Stahl). Schrauben teils ersetzt, teils Original-Grau.
+
+### Regeln v0.1 (Reihenfolge = Priorität, erste passende gewinnt; als Liste in der Konfig)
+Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Eltern-Collections. Farbe = Base Color des Original-Slots (HSV).
+
+1. **Kupfer per Name:** `\b(Cu|Copper|Kupfer|OFHC)\b` → Copper (z. B. „ISO 4762 - M6 x 12 - Cu“, „Copper Gasket“).
+2. **Kupfer per Farbe:** Farbton 0–20°, Sättigung ≥ 0,5, Helligkeit ≥ 0,45 → Copper; Farbton 0–20°, Sättigung ≥ 0,4, Helligkeit < 0,35 → Copper Dark.
+3. **Normteile/Zukaufteile per Name:** `^(ISO|DIN|EN)\s?\d+`, `M\d+(\.\d+)?\s?x\s?\d+`, `KerbKonus|Threaded Insert|Helicoil|Screw|Schraube|Mutter|Washer|Scheibe|Name Plate|Typenschild|Feedthrough` sowie die kurzen Wörter `Contact|Pin|Nut|SMA|SHV` **nur mit Buchstaben-Grenzen** (`(?<![a-z])…(?![a-z])`, case-insensitive – sonst trifft „SMA“ auf „small“, und `\b` versagt bei „Contact_1.6“) → Stainless Steel.
+4. **Eigene Teile und Isolatoren:** `\d{3}-S7-\d{2}-\d{5}` oder `Insulat|Isolat|Isolier` im Namen → Stainless Steel.001 (Isolatoren immer Stahl, D10 – auch wenn cremefarben).
+5. **Fallback Farbe (HSV):** SolidWorks-Standardfarbe (0,591/0,638/0,855 ± 0,02) → Stainless Steel.001. Weiß/Creme (V ≥ 0,9 und S ≤ 0,3) → **„unsicher“**, Original behalten, im UI markieren. Grau (S < 0,25) → Stainless Steel.001. Andere gesättigte Farben → Original behalten.
+   Referenzwerte (HSV): Kupfer 8°/0,83/0,67 · dunkles Kupfer 3°/0,63/0,25 · Creme (Keramik) 29°/0,22/1,00 · Fast-Weiß 254°/0,04/1,00 · warmes Schraubengrau 31°/0,19/0,38 und 29°/0,11/0,56 · Hellgrau bläulich 203°/0,07/0,85.
+
+**Validierung** (`tools/rule_prototype.py`): Von 128 Material-Slots, die Nathan in beiden Projekten ersetzt hat, sagen die Regeln **122 identisch** voraus. Abweichungen: 931 – Insulator Ring, Insulating Spacer, Suppressor Electrode (Nathan: Stainless Steel, Regel: .001); 922 – drei Teile des SHV-Feedthroughs (Nathan: .001, Regel: Stainless Steel). Beides sind Fälle, in denen Nathan projektübergreifend selbst unterschiedlich entschieden hat. Teile, bei denen er das Original behalten hat, sind überwiegend verdeckt (Dichtungen, Zentrierringe, innere Schrauben).
+
+**UI:** Tabelle Teil/Gruppe | Originalfarbe | Vorschlag | Regel | Sicherheit; Dropdown zum Ändern; „Teil isolieren“ im Viewport; Korrektur optional als neue Regel speichern; Zuordnung im Sidecar.
+
+## 8. Materialbibliothek
+
+**Quelle der Presets:** `D:\Marketing\931_Faraday_Cups\931-S7-09-00026_B-01_FaradayCup_30mm\931-S7-09-00026_B-01-new.blend` (enthält alle vier).
+
+**Aufbau der Presets (verifiziert):**
+- `Stainless Steel`/`.001`: prozedurale Node-Group „Stainless Steel“ (gebürstet per Noise auf **Generated**-Koordinaten → größenunabhängig; Untergruppen Mapping Ver. 4, Micro Roughness, Reflection, Fresnel …), per Mix Shader (Faktor 0,2) mit einem Principled BSDF kombiniert, der Poliigon-Texturen (BaseColor, Metallic, Roughness, Normal) nutzt. Unterschied der beiden: Roughness/Metallic-Verdrahtung.
+- `Copper`/`Copper Dark`: wie Stainless Steel + zweiter Mix (Faktor 0,2) mit Principled in Kupferfarbe (0,995 / 0,249 / 0,132 bzw. 0,25 / 0,10 / 0,093).
+
+**Wichtiger Befund:** Die importierten Teile haben **keine UV-Maps** (alle 185 importierten Meshes beider Projekte geprüft; UVs haben nur die manuell erzeugten „Cut“-Objekte der Schnittansicht). Image-Texture-Nodes ohne Vector-Eingang nutzen UV → ohne UV-Map liest Cycles überall denselben Texel (per Testrender verifiziert: Bildvarianz ≈ 0). **Die 8K-Poliigon-Texturen wirken also bei normalen Renderings nur als Konstanten**; der gebürstete Look kommt allein aus der prozeduralen Gruppe. (Bei Schnittobjekten mit UVs würden sie sichtbar – relevant für v0.2.)
+
+**Offene Entscheidung (Nathan):**
+- **A – Look 1:1 behalten (empfohlen für v0.1):** Image-Nodes durch die Konstanten ersetzen, die Cycles heute liest (Texel bei UV (0, 0), Repeat + Linear). Keine externen Dateien mehr, kleine Bibliothek. Vorher/Nachher-Testrender pixelgenau vergleichen (Achtung: Normal Map im Tangent Space ohne UV).
+- **B – Echte Brushed-Textur** per Box-/Triplanar-Projektion (Object-Koordinaten). Sieht anders aus als bisher → nur nach Freigabe.
+
+Weitere Aufgaben: Node-Groups deduplizieren (prüfen, ob „Stainless Steel“ und „Stainless Steel.001“ als Gruppen identisch sind); beim Append vorhandene Datenblöcke wiederverwenden statt `.001` zu erzeugen.
+Texturen (falls B): `D:\Marketing\Vorlage Produktrendering\Assets\Materials\Poliigon_MetalSteelBrushed_7174\8K\` (BaseColor/Metallic/Roughness JPG, Normal PNG, AO JPG, Displacement TIFF, .mtlx).
+
+## 9. Produktkatalog (Excel)
+
+Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurierbar), Blatt `Tabelle1`:
+- Zweizeiliger Kopf: Zeile 1 `Main category`, `Sub category`, `relevant for Marketing/Sales`, `Product`, …, `Rendering yes/no?`, …; Zeile 2 unter „Product“: `Number`, `Revision`, `Discription` (sic).
+- Kategorien in verbundenen Zellen (`900 - Facilities` / `931 - Faraday Cups` …).
+- 60 Artikelnummern; Revisionen `A-01`, `B-01`, `C-01`, … sowie `UE`.
+- Spalten per Kopfzeilen-Namen finden (nicht per Index). Nur lesen.
+- Blender-Python hat kein `openpyxl` → als Wheel in der Extension mitliefern (`blender_manifest.toml` → `wheels`; reines Python inkl. `et_xmlfile`).
+
+## 10. Rendering
+
+- Pro Produkt 32 Bilder (8 Kameras × 4 Hintergründe). Dauer laut Nathan: Bright ≈ 1,5 min, andere 30–45 s → **≈ 25–30 min pro Produkt**.
+- Hintergründe können nicht aus einem Render abgeleitet werden (Farbe beeinflusst Licht/Reflexe).
+- GPU im Skript explizit setzen (Hintergrundprozess/Kollegen-PCs): `prefs.addons['cycles'].preferences.compute_device_type = 'OPTIX'`, `get_devices()`, alle Geräte aktivieren, `scene.cycles.device = 'GPU'`; Fallback CUDA → CPU; Denoiser OptiX → OpenImageDenoise.
+- Hintergrund-Render: Projekt speichern → `blender -b <projekt.blend> --python <render_job.py> -- --job <json>`; Fortschritt/Log in Datei, im Panel anzeigen.
+- Bestehende Dateien: warnen, nur mit Bestätigung überschreiben.
+- **Transparent mit Bodenschatten (optional, v0.1 als Experiment):** Cyclorama als Shadow Catcher (`is_shadow_catcher`) mit deckendem Material statt Index 4. Nathans früherer Versuch klappte nicht gut – vermutlich, weil Bodenschatten nur von den Hintergrundlichtern kommen (Light Linking, §4). Standard: aus.
+
+## 11. Blender-5.2-API-Fallstricke (mit bpy 5.2.3 verifiziert)
+
+- Geometry-Nodes-Modifier-Eingänge: **`mod.properties.inputs.Socket_2.value`** (lesen/schreiben). Das alte `mod["Socket_2"]` wirft „this type doesn't support IDProperties“. Für Robustheit Helper mit Fallback schreiben.
+- Compositor: `scene.compositing_node_group` (statt `scene.node_tree`); `Scene.use_nodes`/`Material.use_nodes` sind deprecated (Entfernung in 6.0).
+- `.blend` sind zstd-komprimiert; Header `BLENDER17-01v0500`/`v0502`.
+- Blender 5.2 nutzt **Python 3.13**. `pip install bpy==5.2.3` (Python 3.13, venv) funktioniert für schnelle Tests ohne Blender-GUI (CPU-Cycles; OptiX dort nicht verfügbar).
+- `--factory-startup` lädt keine Nutzer-Extensions → für Import-Tests den STEP Importer explizit aktivieren: `addon_utils.enable("bl_ext.blender_org.step_importer", default_set=True)` (verifiziert; `default_set=True` ist nötig, §15). Das Repo der Extension wird auch mit `--factory-startup` gefunden.
+
+## 12. Repository
+
+**Struktur** (Repo-Ordner heißt `dis-batch-render`; angelegt am 20.11.2026: Manifest, `core/config.py`, `core/importer.py`, `ui/panel.py` (Statusanzeige), `defaults.toml`, `tests/`; `assets/` und `wheels/` folgen mit Inhalt):
+```
+dis-batch-render/
+├─ CLAUDE.md
+├─ docs/DESIGN.md
+├─ dis_render/                 # Blender-Extension
+│  ├─ blender_manifest.toml
+│  ├─ __init__.py              # register/unregister
+│  ├─ core/                    # bpy-Logik ohne UI
+│  │  ├─ config.py  catalog.py  project.py  importer.py
+│  │  ├─ placement.py  materials.py  render.py  sidecar.py
+│  ├─ ui/                      # Panels, Operatoren (Assistent)
+│  ├─ config/defaults.toml
+│  └─ wheels/                  # openpyxl, et_xmlfile
+├─ assets/                     # STUDIO_DIS.blend, DIS_Materialbibliothek.blend (klein, ohne Texturen)
+├─ tools/                      # Analyse-Skripte (vorhanden)
+└─ tests/                      # unittest, läuft in Blender: tests/run_tests.py
+```
+**Tests:** Auf dem Entwicklungs-PC gibt es kein separates Python → alle Tests laufen mit Blenders Python (`blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py`). Tests mit lokalen Daten (Vorlage, STEP) werden übersprungen, wenn die Dateien fehlen; Pfade per Umgebungsvariable `DIS_TEST_*` (`tests/fixtures.py`).
+**Konfiguration:** `defaults.toml` (Repo) ← `config.toml` im Nutzerverzeichnis der Extension (pro Rechner, z. B. Katalogpfad) ← Datei aus `$DIS_RENDER_CONFIG`. Tabellen werden schlüsselweise gemischt, Listen ersetzt.
+**Nicht ins Repo:** STEP/PDF/glTF, Renderings, Bildsequenzen, Poliigon-Texturen, `.blend1`, Katalog-Excel (interne Daten → Pfad per Konfig). Test-Fixtures per Umgebungsvariable/Konfig auf lokale Pfade.
+**Verteilung:** Extension-Zip (`blender --command extension build`), Installation per Drag & Drop/„Install from Disk“.
+**GitHub:** privates Repo, von Nathan anzulegen (Firmen- oder eigenes Konto).
+
+## 13. Offene Punkte / zu verifizieren
+
+1. ~~STEP Importer: Operator-ID, Optionen, Hintergrundmodus, Modulname, Cascadio~~ → erledigt, §15. Neu offen: Standard-Ausrichtung mit weiteren Projekten bestätigen (§15 „Ausrichtung“).
+2. Materialbibliothek: Entscheidung A/B (§8).
+3. Kalibrierung: Schlankheits-Schwellen, `w_max`, Draufsicht-Regel – am besten mit einem breiten Produkt (z. B. Slit System, Type M) testen.
+4. Shadow Catcher für Transparent (§10).
+5. Pfad zum Produktkatalog. (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
+6. Vorlage aufräumen (optional): doppelter/leerer Track-To, Test Monkey.
+
+## 14. Analyse-Rohdaten
+
+### Ränder in bestehenden transparenten Renderings (4000×2250)
+
+| Produkt | Kamera | links % | rechts % | oben % | unten % | Breite % | Höhe % |
+|---|---|---|---|---|---|---|---|
+| 922-S7-09-00003_B-01 | Front | 36,4 | 36,4 | 43,0 | 8,8 | 27,1 | 48,2 |
+| | Front_Left | 37,2 | 37,9 | 43,0 | 8,8 | 24,9 | 48,2 |
+| | Front_Right | 37,9 | 37,2 | 43,0 | 8,8 | 24,9 | 48,2 |
+| | Front_Top | 36,6 | 36,6 | 43,0 | 11,3 | 26,7 | 45,7 |
+| | ISO_Left | 38,0 | 38,0 | 34,4 | 9,0 | 24,0 | 56,6 |
+| | ISO_Right | 38,0 | 38,0 | 34,4 | 9,0 | 24,0 | 56,6 |
+| | Side | 45,9 | 45,9 | 45,2 | 6,5 | 8,2 | 48,2 |
+| | Top | 32,3 | 32,3 | 40,8 | 40,8 | 35,4 | 18,3 |
+| 922-S7-09-00011_A-01 | Front | 35,2 | 35,2 | 38,6 | 8,8 | 29,6 | 52,6 |
+| | Front_Top | 35,4 | 35,3 | 38,6 | 11,0 | 29,3 | 50,3 |
+| | ISO | 36,6 | 36,6 | 37,7 | 8,5 | 26,8 | 53,8 |
+| | Side | 43,1 | 43,1 | 38,6 | 8,8 | 13,8 | 52,6 |
+| | Top | 34,5 | 34,5 | 37,5 | 37,5 | 30,9 | 25,0 |
+| 931-S7-09-00020_A-01 | Front | 39,1 | 39,1 | 37,8 | 8,7 | 21,8 | 53,5 |
+| | Front_Top | 39,3 | 39,3 | 36,3 | 10,7 | 21,4 | 53,0 |
+| | ISO | 40,5 | 40,5 | 36,5 | 17,2 | 19,0 | 46,2 |
+| | Side | 39,1 | 39,1 | 37,8 | 8,1 | 21,8 | 54,0 |
+| | Top | 38,6 | 38,6 | 29,7 | 29,7 | 22,8 | 40,6 |
+| 931-S7-09-00026_B-01 | ISO_Left/Right | 37,5 | 37,8 | 44,8 | 10,4 | 24,7 | 44,7 |
+
+### Kameraanpassungen in Beispielprojekten
+- 922-S7-09-00003_B-01: Produkt-Root-Empty Scale 1,75 (Produkt 0,42 × 0,12 × 0,42 m); ISO Ortho 1,3 + Shift Y −0,04; Draufsicht Ortho 1,2, Z = 3,0; Hintergrund-Index gespeichert 3.
+- 931-S7-09-00026_B-01-new: Produkt 0,36 × 0,42 × 0,39 m; `Target Cameras` Z 0,05 → 0,015; zusätzlich versteckte „Cut“-Objekte (Schnittansicht).
+
+### Werkzeuge
+Die Skripte in `tools/` reproduzieren diese Analysen (Vorlage inspizieren, STEP-Farben auslesen, Zuordnung vergleichen, Ränder messen, STEP-Import untersuchen, Import-Ausrichtung bestimmen).
+
+## 15. STEP Importer (verifiziert 20.11.2026)
+
+**Installation:** STEP Importer **1.2.1** (Clonephaze) unter `%APPDATA%\Blender Foundation\Blender\5.2\extensions\blender_org\step_importer`, Modul **`bl_ext.blender_org.step_importer`**, `blender_version_min` 5.1. Bringt das Wheel `cascadio-0.0.18rc8+clonephaze` (cp312-abi3 → läuft unter Python 3.13) mit; Blender installiert es nach `extensions\.local\lib\python3.13\site-packages`, danach ist `import cascadio` auch direkt möglich (Fallback D4). In Nathans Blender aktiviert. Zusätzlich installiert, aber deaktiviert: SimLab STEP Importer (`simlab_import_scene.step`) – kein Konflikt.
+
+**Aufruf** (Wrapper: `dis_render/core/importer.py`, Untersuchung: `tools/probe_step_import.py`):
+```python
+bpy.ops.import_scene.step("EXEC_DEFAULT", filepath=..., up_axis="Z", ...)
+```
+Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-Einstellungen werden *nicht* übernommen, nur die übergebenen Werte bzw. die Operator-Defaults. Gibt nur `{'FINISHED'}`/`{'CANCELLED'}` zurück → neue Objekte per Mengendifferenz von `bpy.data.objects` ermitteln.
+
+| Operator-Option | Default | Bedeutung / Tool-Wert |
+|---|---|---|
+| `up_axis` | `Y` | `X/Y/Z/MINUS_*`; **Tool: `Z`** (siehe „Ausrichtung“) |
+| `rotation_deg` | `"0"` | Enum-**String** `-90/0/90/180`, Drehung um Z danach |
+| `scale` | 1,0 | Geometrie kommt bereits in Metern |
+| `placement` / `origin_offset` | `ORIGIN` / `KEEP` | `CENTERXY`, `CENTERXYZ`, `BOTTOM` möglich; Tool normiert selbst (§6) → `KEEP` |
+| `merge_objects` | False | bleibt aus (Materialien pro Teil) |
+| `use_assembly_collections` | False | bleibt aus (s. u.) |
+| `skip_*` (10 Filter) | axes, sketches, lines, hatches = True | löschen Objekte per **Namenspräfix** (`line`, `arc`, `axis`, `cut`, `site` …) → im Tool alle aus, damit kein echtes Teil verschwindet |
+
+**Tesselierung & Co. sind Add-on-Einstellungen, keine Operator-Optionen:** `tol_linear`, `tol_angular`, `tol_relative` (`tol_preset` steuert nur die UI), `import_materials`, `shade_smooth`, `cleanup_topology` (+ `ct_*`), `show_progress` liest der Importer aus `context.preferences.addons[MODUL].preferences`. Das Tool setzt sie aus `[importer.preferences]` nur für die Dauer des Imports und stellt danach Nathans Werte wieder her (per Test geprüft). Nathans aktuelle Werte = Grundlage der bisherigen Renderings: 0,01 / 0,5 rad / relativ, Materialien an, Smooth an, Cleanup aus. Achtung: Preset „Balanced“ setzt beim Anklicken 0,01 / **0,25** – die gespeicherten 0,5 sind der Feld-Default → im Tool explizite Werte statt Preset.
+
+**Hintergrundmodus:** funktioniert, auch mit `--factory-startup` (Fortschrittsbalken wird bei `bpy.app.background` übersprungen). Voraussetzung: Die Extension steht in `preferences.addons` → `addon_utils.enable(MODUL, default_set=True)`. Mit `default_set=False` lädt das Modul, hat aber keinen Eintrag in `preferences.addons`; der Importer liest dort seine Einstellungen und bricht ohne ihn ab (`utils.get_addon_preferences`).
+
+**Ergebnis in der Szene:**
+- Objekte landen in der **aktiven Collection** → vor dem Import `OBJEKT` aktiv setzen (Wrapper macht das und stellt die vorherige wieder her).
+- Ein **Root-Empty**, benannt nach der Baugruppe (z. B. „931-S7-09-00026 - Faraday Cup, 30mm“), alle Teile direkt darunter. Die Baugruppen-Hierarchie kommt in beiden Testdateien **flach** an; `use_assembly_collections=True` erzeugt nur eine Unter-Collection für das Root-Empty → bringt nichts. Der Wrapper legt ein Root-Empty an, falls ein STEP mehrere Wurzeln liefert.
+- Teilenamen = SolidWorks-Produktnamen (`NodeNameFormat.PRODUCT_OR_INSTANCE`), z. B. „ISO 4762 - M2 x 14 - A4-70_default“, auch gedoppelt „ISO 2009 - M2 x 8 - A4-70_ISO 2009 - M2 x 8 - A4-70“; Mehrfachteile mit `.001` ….
+- Custom Properties pro Mesh: `step_source_file` (Pfad) und `step_node_path` (Name ohne `.001`) → stabiler Teile-Schlüssel für Sidecar und Materialregeln.
+- Materialien `mat_0` … (eins pro STEP-Farbe, Base Color im Principled BSDF; Metallic/Roughness vom glTF-Default 1/1 auf 0/0,5 korrigiert). 931: 9 Materialien, 922: 1 (SolidWorks-Blaugrau).
+- Maßstab Meter, **keine UV-Maps** (bestätigt §8).
+- Es wird nur ein temporäres GLB geschrieben und gelöscht; nichts landet neben der STEP-Datei.
+- Dauer (BALANCED-Werte oben): 931 (2 MB STEP) 0,9 s, 48 k Dreiecke · 922 (29 MB) 6,4 s, 257 k Dreiecke.
+
+**Ausrichtung:** Der Importer-Default `up_axis = Y` passt **nicht** zu Nathans Projekten. `tools/detect_up_axis.py` importiert das STEP mit allen Achsen und vergleicht mit dem fertigen Projekt:
+- 931-S7-09-00026 (mit demselben Importer erstellt): **`Z` + Drehung 90°** reproduziert alle 12 eindeutig benannten Teile exakt (Lageabstand 0,0000); mit `Y` 0 von 12. Die Maße passen dazu (Z-Import × 4,5 = 0,36 × 0,42 × 0,39 m, §14).
+- 922-S7-09-00003 (älterer Import, andere Namen, ohne Stempel): Y/Z/−Y/−Z gleich gut (rotationssymmetrisch) → widerspricht nicht.
+→ Default `up_axis = "Z"`, `rotation_deg = "0"`; welche Seite nach vorn zeigt, bleibt pro Produkt (Kontaktabzug + Dreh-Knöpfe, D14). Mit weiteren fertigen Projekten bestätigen.

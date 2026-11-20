@@ -1,0 +1,144 @@
+# DIS Render Tool – company-wide defaults.
+#
+# Machine-specific values (catalog path, …) do NOT go here but into the user config
+# (see dis_render/core/config.py). It only needs the keys that differ, e.g.
+#   [paths]
+#   catalog = "D:/…/Checklist Product Catalog.xlsx"
+
+[paths]
+marketing_root = "D:/Marketing"
+template = "D:/Marketing/Vorlage Produktrendering/STUDIO_DIS.blend"
+material_library = ""  # central material .blend – pending decision A/B (docs/DESIGN.md §8)
+catalog = ""           # "Checklist Product Catalog.xlsx" – set per machine
+blender = ""           # empty = the running Blender (bpy.app.binary_path); for external batch runs
+
+[naming]
+article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
+revision_pattern = '^[A-Z]-\d{2}$'
+category_folder_pattern = '^(\d{3})_'        # category folder found by article prefix, e.g. "931_"
+project_folder = "{article}_{revision}_{short_name}"
+blend_file = "{article}_{revision}.blend"
+render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
+
+[folders]
+output = "Medien-Output"   # finished images
+objects = "Objekt-Files"   # STEP, PDF
+sequences = "Render"       # image sequences for turntables (v0.3)
+
+[template]
+product_collection = "OBJEKT"        # light linking: object lights only illuminate this collection
+placeholder_objects = ["Test Monkey"]
+cyclorama = "Cylorama"               # sic
+background_modifier = "GeometryNodes"
+background_socket = "Socket_2"       # Blender 5.2: mod.properties.inputs.Socket_2.value
+camera_target = "Target Cameras"     # never moved – framing only via zoom and shift
+
+# Order = order in contact sheet and render queue.
+# top_view: framed centred instead of the 9 % bottom rule.
+[[cameras]]
+object = "Frontansicht"
+suffix = "Front"
+enabled = true
+
+[[cameras]]
+object = "Frontansicht links"
+suffix = "Front_Left"
+enabled = true
+
+[[cameras]]
+object = "Frontansicht rechts"
+suffix = "Front_Right"
+enabled = true
+
+[[cameras]]
+object = "Hauptkamera"
+suffix = "Front_Top"
+enabled = true
+
+[[cameras]]
+object = "ISO-Ansicht links"
+suffix = "ISO_Left"
+enabled = true
+
+[[cameras]]
+object = "ISO-Ansicht rechts"
+suffix = "ISO_Right"
+enabled = true
+
+[[cameras]]
+object = "Orthografische Draufsicht"
+suffix = "Top"
+enabled = true
+top_view = true
+
+[[cameras]]
+object = "Seitenkamera"
+suffix = "Side"
+enabled = true
+
+[[cameras]]
+object = "Rückkamera"
+suffix = "Back"
+enabled = false   # does not fully cover the cyclorama
+
+# index = value of the background socket (1 "Neutral White" is unused)
+[[backgrounds]]
+name = "Grey"
+index = 0
+
+[[backgrounds]]
+name = "Bright"
+index = 2
+
+[[backgrounds]]
+name = "Blue"
+index = 3
+
+[[backgrounds]]
+name = "Transparent"
+index = 4
+
+[framing]
+target_size = 0.4            # largest product dimension after normalisation (m)
+bottom = 0.09                # lowest product point, fraction of image height (all but top view)
+height_min = 0.50            # product height for compact products …
+height_max = 0.80            # … up to this for slim, tall ones
+slenderness_low = 1.5        # height/width in the front view at or below → height_min
+slenderness_high = 3.0       # at or above → height_max, linear in between
+width_max = 0.60             # never wider than this fraction of the image width
+top_view_width_max = 0.60    # to calibrate with Nathan
+top_view_height_max = 0.80
+
+[importer]
+# STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)
+module = "bl_ext.blender_org.step_importer"
+operator = "import_scene.step"
+up_axis = "Z"                       # NOT the importer default "Y": Z reproduces Nathan's 931 project
+                                    # exactly (tools/detect_up_axis.py); 922 is symmetric, indifferent
+rotation_deg = "0"                  # enum string "-90"/"0"/"90"/"180"; front side is per product (D14)
+scale = 1.0
+merge_objects = false
+use_assembly_collections = false    # hierarchy arrives flat anyway; keeps parts directly in OBJEKT
+skip_construction_geometry = false  # its name-prefix filters ("line", "arc", "axis", "cut" …) could drop real parts
+
+[importer.preferences]
+# Add-on preferences the importer reads (they are NOT operator options).
+# Applied only for the duration of the import, then restored.
+# Values = Nathan's current settings, so tessellation matches the existing renderings.
+tol_linear = 0.01
+tol_angular = 0.5
+tol_relative = true
+import_materials = true
+shade_smooth = true
+cleanup_topology = false
+
+[materials]
+presets = ["Stainless Steel", "Stainless Steel.001", "Copper", "Copper Dark"]
+# The rule list follows with core/materials.py (reference: tools/rule_prototype.py).
+
+[render]
+device_order = ["OPTIX", "CUDA", "CPU"]
+denoiser_order = ["OPTIX", "OPENIMAGEDENOISE"]
+preview_resolution_percent = 20   # contact sheet; to tune
+preview_samples = 32              # contact sheet; to tune
+overwrite_existing = false        # ask before overwriting renders

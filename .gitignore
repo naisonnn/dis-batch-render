@@ -1,0 +1,50 @@
+# CAD / product data (confidential, large)
+*.step
+*.STEP
+*.stp
+*.STP
+*.iges
+*.igs
+*.pdf
+*.gltf
+*.glb
+*.bin
+
+# Renders, sequences, videos
+*.png
+*.jpg
+*.jpeg
+*.exr
+*.tif
+*.tiff
+*.mp4
+Medien-Output/
+Render/
+Thumbs.db
+
+# Textures (Poliigon license, size)
+textures/
+*.mtlx
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Internal spreadsheets (product catalog etc.)
+*.xlsx
+*.xls
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+*.zip
+
+# Allow small assets explicitly
+!assets/*.blend
+!docs/**/*.png
+
+# Claude Code: personal settings
+.claude/settings.local.json
