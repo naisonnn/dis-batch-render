@@ -4,11 +4,11 @@ from ..core import config, importer
 
 
 class DISRENDER_PT_main(bpy.types.Panel):
-    bl_label = "DIS Product Render Add-on"
+    bl_label = "D.I.S Product Render Add-on"
     bl_idname = "DISRENDER_PT_main"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "DIS Render"
+    bl_category = "D.I.S Render"
 
     def draw(self, context):
         layout = self.layout

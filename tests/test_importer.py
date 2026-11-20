@@ -9,7 +9,7 @@ from fixtures import STEP_922, STEP_931, TEMPLATE
 CFG = config.load_config()
 
 
-def world_dimensions(meshes):
+def world_bounds(meshes):
     deps = bpy.context.evaluated_depsgraph_get()
     lo = Vector((float("inf"),) * 3)
     hi = Vector((float("-inf"),) * 3)
@@ -19,7 +19,7 @@ def world_dimensions(meshes):
             w = ev.matrix_world @ v.co
             lo = Vector(map(min, lo, w))
             hi = Vector(map(max, hi, w))
-    return hi - lo
+    return lo, hi
 
 
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
@@ -55,9 +55,13 @@ class TestImportIntoTemplate(unittest.TestCase):
         self.assertAlmostEqual(prefs.tol_linear, 0.05, places=5)
         self.assertFalse(prefs.shade_smooth)
         self.assertEqual(bpy.context.view_layer.active_layer_collection.name, active_before)
-        # metres, up_axis Z (Y-up import gave 0.0925 × 0.0869 × 0.0790, probe 20.11.2026)
-        dims = world_dimensions(res.meshes)
-        for got, expected in zip(dims, (0.0925, 0.0790, 0.0869)):
+        # metres; up_axis Z + rotation_deg "90" reproduces Nathan's finished 931 project
+        # (tools/detect_up_axis.py: 12/12 parts exact). Bounds instead of dimensions,
+        # because "-90" gives the same dimensions but mirrored X/Y ranges.
+        lo, hi = world_bounds(res.meshes)
+        for got, expected in zip(lo, (-0.0360, -0.0452, -0.0360)):
+            self.assertAlmostEqual(got, expected, delta=0.001)
+        for got, expected in zip(hi, (0.0430, 0.0473, 0.0509)):
             self.assertAlmostEqual(got, expected, delta=0.001)
 
     @unittest.skipUnless(STEP_922.is_file(), f"STEP not found: {STEP_922}")
@@ -67,6 +71,11 @@ class TestImportIntoTemplate(unittest.TestCase):
         materials = {s.material for o in res.meshes for s in o.material_slots}
         self.assertEqual(len(materials), 1)  # SolidWorks default colour on every part
         self.assertTrue(all(o.parent is res.root for o in res.meshes))
+        # thin side along Y, broad side towards the front camera (as in Nathan's project)
+        lo, hi = world_bounds(res.meshes)
+        dims = hi - lo
+        self.assertAlmostEqual(dims.y, 0.070, delta=0.001)
+        self.assertAlmostEqual(dims.x, 0.242, delta=0.001)
 
     def test_missing_file(self):
         with self.assertRaises(FileNotFoundError):

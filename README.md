@@ -1,7 +1,7 @@
-# DIS Render Tool
+# D.I.S Product Render Add-on
 
 Blender-Erweiterung, die Marketing-Produktrenderings der D.I.S Germany GmbH automatisiert:
-STEP-Datei → Studio-Vorlage → automatische Rahmung und Materialien → 32 PNGs mit festem Namensschema.
+.STEP-Datei → Studio-Vorlage → automatische Rahmung und Materialien → Bilddateien mit verschiedenen (vorgegebenen) Hintergründen & Kamerawinkeln sowie festem Namensschema.
 
 Stand: Grundgerüst (v0.1 in Arbeit). Hintergründe und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -16,7 +16,7 @@ Zip bauen und in Blender per Drag & Drop oder „Von Datenträger installieren�
 blender --factory-startup --command extension build --source-dir dis_render --output-dir dist
 ```
 
-Danach erscheint im 3D-Viewport in der Seitenleiste (Taste N) der Reiter **DIS Render**.
+Danach erscheint im 3D-Viewport in der Seitenleiste (Taste N) der Reiter **D.I.S Render**.
 
 ## Tests
 ```

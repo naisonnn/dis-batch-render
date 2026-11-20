@@ -99,23 +99,25 @@ name = "Transparent"
 index = 4
 
 [framing]
-target_size = 0.4            # largest product dimension after normalisation (m)
-bottom = 0.09                # lowest product point, fraction of image height (all but top view)
-height_min = 0.50            # product height for compact products …
-height_max = 0.80            # … up to this for slim, tall ones
-slenderness_low = 1.5        # height/width in the front view at or below → height_min
-slenderness_high = 3.0       # at or above → height_max, linear in between
-width_max = 0.60             # never wider than this fraction of the image width
-top_view_width_max = 0.60    # to calibrate with Nathan
+target_size = 0.4                   # largest product dimension after normalisation (m)
+bottom = 0.09                       # lowest product point, fraction of image height (all but top view)
+height_min = 0.50                   # product height for compact products …
+height_max = 0.80                   # … up to this for slim, tall ones
+slenderness_low = 1.5               # height/width in the front view at or below → height_min
+slenderness_high = 3.0              # at or above → height_max, linear in between
+width_max = 0.60                    # never wider than this fraction of the image width
+top_view_width_max = 0.60           # to calibrate with Nathan
 top_view_height_max = 0.80
+reference_camera = "Frontansicht"   # slenderness and top-view scale are measured in this view
+top_view_scale = 1.0                # top view width relative to the reference view (922-00003 had ≈ 1.3)
 
 [importer]
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)
 module = "bl_ext.blender_org.step_importer"
 operator = "import_scene.step"
 up_axis = "Z"                       # NOT the importer default "Y": Z reproduces Nathan's 931 project
-                                    # exactly (tools/detect_up_axis.py); 922 is symmetric, indifferent
-rotation_deg = "0"                  # enum string "-90"/"0"/"90"/"180"; front side is per product (D14)
+                                    # exactly (tools/detect_up_axis.py); 922 is symmetric about its thin axis
+rotation_deg = "90"                 # enum string "-90"/"0"/"90"/"180"; matches both example projects (DESIGN §15)
 scale = 1.0
 merge_objects = false
 use_assembly_collections = false    # hierarchy arrives flat anyway; keeps parts directly in OBJEKT

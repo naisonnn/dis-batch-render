@@ -9,8 +9,7 @@ Lookup order (later wins, tables are merged key by key, lists are replaced):
 
 Does not import bpy at module level, so it also works in plain Python.
 """
-from __future__ import annotations
-
+# === imports ===
 import functools
 import os
 import tomllib
@@ -20,25 +19,28 @@ DEFAULTS_FILE = Path(__file__).resolve().parent.parent / "config" / "defaults.to
 ENV_VAR = "DIS_RENDER_CONFIG"
 
 
+# === mixing of two configurations ===
 def _merge(base: dict, override: dict) -> dict:
     result = dict(base)
     for key, value in override.items():
         if isinstance(value, dict) and isinstance(result.get(key), dict):
-            result[key] = _merge(result[key], value)
+            result[key] = _merge(result[key], value)    # recursion -> mixing also in lower hierarchy levels
         else:
-            result[key] = value
+            result[key] = value                         # override value wins (is preferred) over base value
     return result
 
 
+# === read access on .toml files (e.g. config.toml) ===
 def _read(path: Path) -> dict:
-    with path.open("rb") as f:
+    with path.open("rb") as f:  # ``with`` automatically closes file after read access
         return tomllib.load(f)
 
 
+# === get path to per-machine config file ===
 def user_config_file() -> Path | None:
     """Per-machine config inside the extension's user directory, or None when the
     package is not running as an installed extension (e.g. in tests)."""
-    package = (__package__ or "").rsplit(".", 1)[0]  # "bl_ext.<repo>.dis_render"
+    package = (__package__ or "").rsplit(".", 1)[0]  # leaves only extension name itself: "bl_ext.<repo>.dis_render"
     if not package.startswith("bl_ext."):
         return None
     import bpy
@@ -47,7 +49,9 @@ def user_config_file() -> Path | None:
     return Path(bpy.utils.extension_path_user(package, create=True)) / "config.toml"
 
 
-def load_config(*overrides: str | os.PathLike) -> dict:
+# === actual config loader: reads from file, ===
+# TODO: warning - typo in path is ignored
+def load_config(*overrides: str | os.PathLike) -> dict: # config order: 1. defaults, 2. user config file, 3. environment variables, 4. passed paths
     cfg = _read(DEFAULTS_FILE)
     candidates = [user_config_file(), os.environ.get(ENV_VAR), *overrides]
     for candidate in candidates:
@@ -56,6 +60,7 @@ def load_config(*overrides: str | os.PathLike) -> dict:
     return cfg
 
 
+# === caching loaded configuration ===
 @functools.cache
 def get() -> dict:
     """Cached configuration for UI code; call get.cache_clear() after editing the files."""

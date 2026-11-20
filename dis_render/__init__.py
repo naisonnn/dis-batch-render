@@ -1,4 +1,4 @@
-"""DIS Render Tool – Blender extension for D.I.S Germany product renderings.
+"""DIS Render Tool – Blender extension for D.I.S GermanyGmbH  product renderings.
 
 Layers (docs/DESIGN.md D2):
     core/  pure bpy logic without UI (testable, usable headless and in batch jobs)

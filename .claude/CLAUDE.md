@@ -8,9 +8,15 @@ Auftraggeber/Nutzer: Nathan Richter (Marketing). Muss auch für Kollegen **ohne 
 
 ## Status (20.11.2026)
 - Anforderungen geklärt, Vorlage und zwei Beispielprojekte analysiert, Regeln abgeleitet.
-- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (12 Tests grün).
+- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (41 Tests grün).
+- `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
 - STEP Importer untersucht → `docs/DESIGN.md` §15.
-- Noch kein GitHub-Remote (Nathan legt privates Repo an). Nichts committet.
+- Privates GitHub-Repo `origin` (naisonnn/dis-batch-render). **`main` ist geschützt – Änderungen nur per PR.** Gearbeitet wird auf **`dev`**.
+
+## Zusammenarbeit (seit 20.11.2026)
+- **Nathan schreibt den Code in `dis_render/` selbst.** Claude schlägt ihn Funktion für Funktion vor, erklärt (bpy ausführlich, Python-Grundlagen bekannt), Nathan tippt, Claude prüft und testet. Fehler als Korrekturvorschlag melden, Dateien in `dis_render/` nicht selbst bearbeiten.
+- Claude darf: Code prüfen, Tests/Blender ausführen, Tests in `tests/` schreiben, Doku pflegen, Analyse-/Probeskripte in `tools/`.
+- Commits und Pushes macht Nathan (Deny-Regeln in `.claude/settings.json`).
 
 ## Umgebung
 - Windows-PC mit RTX (Cycles/OptiX). **Blender 5.2.3 LTS** (Python 3.13) – nur diese Version unterstützen.
@@ -39,6 +45,8 @@ blender --factory-startup --command extension build --source-dir dis_render --ou
 # STEP-Import untersuchen / Import-Ausrichtung eines fertigen Projekts bestimmen
 blender -b --factory-startup --python tools/probe_step_import.py -- "<datei.step>"
 blender -b --factory-startup --python tools/detect_up_axis.py -- "<projekt.blend>"
+# Kontaktabzug: importieren, normieren, rahmen, alle Kameras klein rendern, neben bestehende Renderings legen + Ränder messen (~20 s mit OptiX)
+blender -b --factory-startup --python tools/contact_sheet.py -- "<datei.step>" <ausgabeordner> [--percent 10] [--background Transparent]
 ```
 Schnelle Tests ohne GUI auch möglich mit `pip install bpy==5.2.3` in einem Python-3.13-venv (nur CPU).
 `--factory-startup` lädt keine Extensions → `core.importer.ensure_enabled()` aktiviert den STEP Importer (`default_set=True` nötig).
@@ -54,7 +62,7 @@ Schnelle Tests ohne GUI auch möglich mit `pip install bpy==5.2.3` in einem Pyth
 ## Harte Fakten zum STEP Importer 1.2.1 (Details: DESIGN §15)
 - Modul `bl_ext.blender_org.step_importer`, Operator `bpy.ops.import_scene.step("EXEC_DEFAULT", filepath=…, up_axis="Z", …)`; läuft headless.
 - **Tesselierung, Materialimport, Smooth Shading sind Add-on-Einstellungen**, keine Operator-Optionen → nur temporär setzen und zurücksetzen (macht `core/importer.py`).
-- **`up_axis = "Z"`**, nicht der Importer-Default `Y` (reproduziert Nathans 931-Projekt exakt).
+- **`up_axis = "Z"` + `rotation_deg = "90"`**, nicht die Importer-Defaults `Y` / `"0"` (reproduziert Nathans 931-Projekt exakt; beim 922 zeigt so die breite Seite zur Frontkamera).
 - Objekte landen in der aktiven Collection → `OBJEKT` aktiv setzen. Ein Root-Empty, Teile flach darunter. `skip_*`-Namensfilter alle aus.
 - Pro Mesh `step_node_path` (Name ohne `.001`) als stabiler Teile-Schlüssel. Materialien `mat_N`, keine UVs, kein `.gltf` mehr im Projektordner.
 
@@ -91,7 +99,7 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 ## Nächste Schritte
 1. ~~Repo-Gerüst + Extension-Manifest + `defaults.toml` mit obigen Konventionen.~~ (20.11.2026)
 2. ~~STEP Importer untersuchen: Operator-ID, Optionen, Hintergrundmodus, Modulname.~~ (20.11.2026, DESIGN §15)
-3. Prototyp Import + Rahmung mit `931-S7-09-00026`, Kontaktabzug aller 8 Kameras als PNG zeigen, mit Nathans Renderings vergleichen (`tools/measure_margins.py`).
+3. ~~Prototyp Import + Rahmung, Kontaktabzug aller 8 Kameras, Vergleich mit Nathans Renderings.~~ (20.11.2026, `core/placement.py`, `tools/contact_sheet.py`) – Unterkante überall 9 %, auch Front_Top (Nathan); Draufsicht-Maßstab bei Bedarf über `top_view_scale` (DESIGN §6).
 4. Materialregeln implementieren und gegen beide Beispielprojekte testen (`tools/compare_assignment.py`).
 5. Materialbibliothek bauen (nach Nathans Entscheidung A/B).
 6. Render-Job (GPU-Setup, Namensschema, Hintergrundprozess).

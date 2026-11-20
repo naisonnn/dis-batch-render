@@ -7,8 +7,10 @@ Re-imports the STEP from <project>/Objekt-Files with every up_axis and compares:
   - by name: world rotation of parts whose name (without .001) is unique in both
     (decisive when the project was imported with the same importer);
   - by geometry: normalised part centroids (name-independent, but blind to symmetry).
-Result 20.11.2026: 931-S7-09-00026 → Z + spin 90 (12/12 parts exact), Y 0/12.
-922-S7-09-00003 (older importer, other names) → Y/Z/-Y/-Z identical (symmetric product).
+Result 20.11.2026: 931-S7-09-00026 → Z + spin 90 (12/12 parts exact), Y 0/12;
+with rotation_deg "90" in the config: Z + spin 0, 12/12 → defaults use "90".
+922-S7-09-00003 (older importer, other names) → Y/Z/-Y/-Z identical (symmetric about its
+thin axis). The Z spin still matters there (thin side along Y in the project) – check bounds.
 """
 import collections
 import glob

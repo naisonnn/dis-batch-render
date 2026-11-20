@@ -94,3 +94,8 @@ class TestTemplateMatchesConfig(unittest.TestCase):
         for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"]]:
             self.assertIn(name, objects)
         self.assertIn(t["product_collection"], collections)
+
+    def test_reference_camera_is_an_enabled_camera(self):
+        cfg = config.load_config()
+        enabled = [c["object"] for c in cfg["cameras"] if c["enabled"] and not c.get("top_view")]
+        self.assertIn(cfg["framing"]["reference_camera"], enabled)

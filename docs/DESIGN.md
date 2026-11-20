@@ -2,7 +2,7 @@
 
 Stand: 20.11.2026 · Autor: Nathan Richter (Marketing, D.I.S Germany GmbH) mit Claude (Cowork)
 
-Dieses Dokument hält **alle bisher getroffenen Entscheidungen, das „Warum“ dahinter, die verifizierten Fakten zur Studio-Vorlage und die Analyse-Ergebnisse** fest. Es ist die ausführliche Referenz zur kompakten `CLAUDE.md`.
+Dieses Dokument hält **alle bisher getroffenen Entscheidungen, das „Warum“ dahinter, die verifizierten Fakten zur Studio-Vorlage und die Analyse-Ergebnisse** fest. Es ist die ausführliche Referenz zur kompakten `.claude/CLAUDE.md`.
 
 ---
 
@@ -142,10 +142,15 @@ Rohdaten: §14.
 ### Algorithmus (v0.1)
 1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; `Test Monkey` entfernen/ausblenden.
 2. **Normieren:** Bounding Box aus evaluierten Mesh-Vertices (Welt), Produkt um Boden-Mittelpunkt so skalieren, dass größte Abmessung ≈ 0,4 m (Konfig). XY-Mitte auf (0, 0), Unterkante auf Cyclorama-Boden.
-3. **Silhouette:** konvexe Hülle aller Vertices (z. B. `bmesh.ops.convex_hull`) einmal berechnen → schnelle Projektion.
-4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Hülle. Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
-5. **Pro Kamera** (außer Draufsicht): Zoom (Persp: `lens`; Ortho: `ortho_scale`) so wählen, dass die Silhouettenhöhe = `h_ziel`, **aber** Breite ≤ `w_max` (Default 60 %, kalibrieren) – dann breitenbegrenzt. Danach `shift_y`, sodass der tiefste Punkt bei 9 % liegt, und `shift_x` zur horizontalen Zentrierung. Projektion via `bpy_extras.object_utils.world_to_camera_view`; bei Persp iterativ (Bisektion), da Zoom und Shift nicht exakt linear wirken.
+3. **Punkte:** alle Welt-Vertices des Produkts als numpy-Array (`foreach_get`); Projektion aller Punkte in alle Kameras dauert 3 ms (931, 24 k Punkte) bzw. 13 ms (922, 128 k) → keine konvexe Hülle nötig.
+4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Punkte (unabhängig vom Zoom: `s = Δb / Δa`, s. u.). Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
+5. **Pro Kamera** (außer Draufsicht): Zoom (Persp: `lens`; Ortho: `ortho_scale`) so wählen, dass die Silhouettenhöhe = `h_ziel`, **aber** Breite ≤ `w_max` (Default 60 %, kalibrieren) – dann breitenbegrenzt. Danach `shift_y`, sodass der tiefste Punkt bei 9 % liegt, und `shift_x` zur horizontalen Zentrierung.
+   **Geschlossene Lösung, keine Iteration** (verifiziert 20.11.2026 gegen `world_to_camera_view`, Abweichung ≈ 1e-7): Da Position und Blickrichtung fest sind (Track-To), hat jeder Punkt feste Bildebenen-Koordinaten im Kamerasystem – Persp `a = x/−z`, `b = y/−z`; Ortho `a = x`, `b = y`. Mit Zoom `k` (Persp `lens/sensor_width`, Ortho `1/ortho_scale`; Sensor-Fit AUTO, Querformat) und Seitenverhältnis `r = W/H` gilt im Bild (0…1, unten links): `u = 0,5 + k·a − shift_x`, `v = 0,5 + (k·b − shift_y)·r`. Daraus: `k = min(h_ziel / (Δb·r), w_max / Δa)`, `shift_x = k·(a_min + a_max)/2`, `shift_y = k·b_min − (unten − 0,5)/r`. Kamera-Matrix wie Blender selbst mit `matrix_world.normalized()` verwenden.
+   Prototyp-Ergebnis 922 Front: Breite 28,1 %, Höhe 50 %, unten 9 % (Nathans Rendering: 27,1 / 48,2 / 8,8 %).
 6. **Draufsicht:** zentriert (shift_x/shift_y); Default: gleicher Maßstab (Pixel pro Meter) wie Frontansicht, begrenzt auf ≤ 60 % Breite / ≤ 80 % Höhe – mit Nathan kalibrieren.
+   **Umgesetzt** in `core/placement.py` (`frame_all`, 20.11.2026); Konfig: `[framing] reference_camera`, `top_view_scale` (Breite der Draufsicht relativ zur Frontansicht).
+   **Kontaktabzug-Vergleich** (`tools/contact_sheet.py`, transparent, Ränder aus dem Alphakanal): 922 bei 50 % Auflösung überall unten 8,8 %, Höhe 50,3 % (bei 10 % Auflösung 8,4 / 51,1 % – Kantenglättung/Glow; Nathans Renderings: Front 8,8 %). Abweichungen zu Nathans Bildern = Kalibrierfragen: Front_Top bei ihm unten 10,7–11,3 % (Regel: 9 %), ISO bei ihm 45–57 % hoch (uneinheitlich), Draufsicht 922-00003 bei ihm 1,3× größer (andere Projekte ≈ 1,05×).
+   **Entscheidung (Nathan, 20.11.2026):** Unterkante **überall 9 %**, auch Front_Top – keine Ausnahme pro Kamera. ISO (50 %) und `top_view_scale = 1.0` bleiben vorerst Standard; Draufsicht bei Bedarf nur über `top_view_scale` nachjustieren.
 7. Kamerapositionen, Track-To und Zielpunkt **nicht** verändern (Licht/Perspektive bleiben wie in der Vorlage). Werte pro Kamera im Sidecar speichern.
 8. Plausibilitätsprüfung + Warnung, wenn ein Teil das Bild verlässt oder unter dem Boden liegt.
 
@@ -220,7 +225,7 @@ Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurie
 **Struktur** (Repo-Ordner heißt `dis-batch-render`; angelegt am 20.11.2026: Manifest, `core/config.py`, `core/importer.py`, `ui/panel.py` (Statusanzeige), `defaults.toml`, `tests/`; `assets/` und `wheels/` folgen mit Inhalt):
 ```
 dis-batch-render/
-├─ CLAUDE.md
+├─ .claude/                    # CLAUDE.md (Projektregeln für Claude Code), settings.json (Deny-Regeln)
 ├─ docs/DESIGN.md
 ├─ dis_render/                 # Blender-Extension
 │  ├─ blender_manifest.toml
@@ -281,7 +286,7 @@ dis-batch-render/
 - 931-S7-09-00026_B-01-new: Produkt 0,36 × 0,42 × 0,39 m; `Target Cameras` Z 0,05 → 0,015; zusätzlich versteckte „Cut“-Objekte (Schnittansicht).
 
 ### Werkzeuge
-Die Skripte in `tools/` reproduzieren diese Analysen (Vorlage inspizieren, STEP-Farben auslesen, Zuordnung vergleichen, Ränder messen, STEP-Import untersuchen, Import-Ausrichtung bestimmen).
+Die Skripte in `tools/` reproduzieren diese Analysen (Vorlage inspizieren, STEP-Farben auslesen, Zuordnung vergleichen, Ränder messen, STEP-Import untersuchen, Import-Ausrichtung bestimmen, Kontaktabzug mit Randvergleich: `contact_sheet.py`, läuft komplett in Blender – im Gegensatz zu `measure_margins.py` ohne Pillow).
 
 ## 15. STEP Importer (verifiziert 20.11.2026)
 
@@ -296,7 +301,7 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 | Operator-Option | Default | Bedeutung / Tool-Wert |
 |---|---|---|
 | `up_axis` | `Y` | `X/Y/Z/MINUS_*`; **Tool: `Z`** (siehe „Ausrichtung“) |
-| `rotation_deg` | `"0"` | Enum-**String** `-90/0/90/180`, Drehung um Z danach |
+| `rotation_deg` | `"0"` | Enum-**String** `-90/0/90/180`, Drehung um Z danach; **Tool: `"90"`** (siehe „Ausrichtung“) |
 | `scale` | 1,0 | Geometrie kommt bereits in Metern |
 | `placement` / `origin_offset` | `ORIGIN` / `KEEP` | `CENTERXY`, `CENTERXYZ`, `BOTTOM` möglich; Tool normiert selbst (§6) → `KEEP` |
 | `merge_objects` | False | bleibt aus (Materialien pro Teil) |
@@ -311,6 +316,7 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Objekte landen in der **aktiven Collection** → vor dem Import `OBJEKT` aktiv setzen (Wrapper macht das und stellt die vorherige wieder her).
 - Ein **Root-Empty**, benannt nach der Baugruppe (z. B. „931-S7-09-00026 - Faraday Cup, 30mm“), alle Teile direkt darunter. Die Baugruppen-Hierarchie kommt in beiden Testdateien **flach** an; `use_assembly_collections=True` erzeugt nur eine Unter-Collection für das Root-Empty → bringt nichts. Der Wrapper legt ein Root-Empty an, falls ein STEP mehrere Wurzeln liefert.
 - Teilenamen = SolidWorks-Produktnamen (`NodeNameFormat.PRODUCT_OR_INSTANCE`), z. B. „ISO 4762 - M2 x 14 - A4-70_default“, auch gedoppelt „ISO 2009 - M2 x 8 - A4-70_ISO 2009 - M2 x 8 - A4-70“; Mehrfachteile mit `.001` ….
+- Das Root-Empty hat `rotation_mode = 'QUATERNION'` (vom glTF-Import) → Änderungen an `rotation_euler` wirken **nicht**. Drehen über `root.matrix_world = Matrix.Rotation(…) @ root.matrix_world` oder `rotation_quaternion` – wichtig für die Dreh-Knöpfe (D14). Danach erneut normalisieren (`placement.normalize` ist idempotent, verifiziert 20.11.2026).
 - Custom Properties pro Mesh: `step_source_file` (Pfad) und `step_node_path` (Name ohne `.001`) → stabiler Teile-Schlüssel für Sidecar und Materialregeln.
 - Materialien `mat_0` … (eins pro STEP-Farbe, Base Color im Principled BSDF; Metallic/Roughness vom glTF-Default 1/1 auf 0/0,5 korrigiert). 931: 9 Materialien, 922: 1 (SolidWorks-Blaugrau).
 - Maßstab Meter, **keine UV-Maps** (bestätigt §8).
@@ -318,6 +324,7 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Dauer (BALANCED-Werte oben): 931 (2 MB STEP) 0,9 s, 48 k Dreiecke · 922 (29 MB) 6,4 s, 257 k Dreiecke.
 
 **Ausrichtung:** Der Importer-Default `up_axis = Y` passt **nicht** zu Nathans Projekten. `tools/detect_up_axis.py` importiert das STEP mit allen Achsen und vergleicht mit dem fertigen Projekt:
-- 931-S7-09-00026 (mit demselben Importer erstellt): **`Z` + Drehung 90°** reproduziert alle 12 eindeutig benannten Teile exakt (Lageabstand 0,0000); mit `Y` 0 von 12. Die Maße passen dazu (Z-Import × 4,5 = 0,36 × 0,42 × 0,39 m, §14).
-- 922-S7-09-00003 (älterer Import, andere Namen, ohne Stempel): Y/Z/−Y/−Z gleich gut (rotationssymmetrisch) → widerspricht nicht.
-→ Default `up_axis = "Z"`, `rotation_deg = "0"`; welche Seite nach vorn zeigt, bleibt pro Produkt (Kontaktabzug + Dreh-Knöpfe, D14). Mit weiteren fertigen Projekten bestätigen.
+- 931-S7-09-00026 (mit demselben Importer erstellt): **`Z` + Drehung 90°** reproduziert alle 12 eindeutig benannten Teile exakt (Lageabstand 0,0000); mit `Y` 0 von 12. Gegenprobe mit `rotation_deg = "90"` im Importer: `Z` ohne Zusatzdrehung 12/12 → `"90"` = +90° um Z (`"-90"` ergibt dieselben Maße, aber gespiegelte X/Y-Bereiche). Der Importer dreht die Teile, das Root-Empty bleibt unrotiert.
+- 922-S7-09-00003 (älterer Import, andere Namen, ohne Stempel): Die Hochachse ist egal (Y/Z/−Y/−Z gleich gut, symmetrisch um die dünne Achse), die Drehung um Z **nicht**: Im Projekt liegt die dünne Seite in Y (breite Seite zur Frontkamera, Side-Rendering nur 8 % breit), der Import mit `"0"` legt sie in X (0,07 × 0,24 × 0,24 m → Frontkamera sähe die Kante). Mit `"90"` passt es.
+- Nachgemessen 20.11.2026 (sichtbare Meshes in `OBJEKT`): 931 0,356 × 0,416 × 0,391 m, 922 0,424 × 0,123 × 0,424 m; Unterkante jeweils exakt auf dem Boden (−0,3125).
+→ Default **`up_axis = "Z"`, `rotation_deg = "90"`** (passt zu beiden Beispielprojekten). Welche Seite nach vorn zeigt, bleibt pro Produkt prüfbar (Kontaktabzug + Dreh-Knöpfe, D14). Mit weiteren fertigen Projekten bestätigen. `tests/test_importer.py` prüft die Lage über Bounds statt Maße, damit auch ein falsches Vorzeichen auffällt.
