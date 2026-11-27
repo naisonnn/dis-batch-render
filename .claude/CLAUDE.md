@@ -8,8 +8,13 @@ Auftraggeber/Nutzer: Nathan Richter (Marketing). Muss auch für Kollegen **ohne 
 
 ## Status (20.11.2026)
 - Anforderungen geklärt, Vorlage und zwei Beispielprojekte analysiert, Regeln abgeleitet.
-- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (41 Tests grün).
-- `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
+- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (79 Tests grün).
+- Stand 27.11.2026: `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
+- `core/materials.py` fertig (Regeln aus `[[materials.rules]]`, `propose`/`apply`, identisch mit Prototyp).
+- Materialbibliothek: Entscheidung **A** (Look 1:1). `tools/build_material_library.py` baut sie (388 KiB, keine Texturen, Render-Vergleich identisch); liegt in `dis_render/assets/DIS_Materialbibliothek.blend` (wird mit ausgeliefert); `materials.load_library` + `config.package_path` fertig (79 Tests grün).
+- **Nachbelichtung** (ersetzt Nathans Photoshop-Schritt, DESIGN §10) → muss in den Render-Job:
+  Grey +1,70 EV / Blue +1,65 EV als lineare Verstärkung auf das fertige Bild (gemessen, exakt), Bright 0;
+  Transparent (bisher nach Augenmaß) **automatisch**: Blender-Belichtung vor AgX so, dass die mittlere Produkthelligkeit (sRGB) ≈ 0,54 erreicht (Nathan, 27.11.2026).
 - STEP Importer untersucht → `docs/DESIGN.md` §15.
 - Privates GitHub-Repo `origin` (naisonnn/dis-batch-render). **`main` ist geschützt – Änderungen nur per PR.** Gearbeitet wird auf **`dev`**.
 
@@ -47,6 +52,8 @@ blender -b --factory-startup --python tools/probe_step_import.py -- "<datei.step
 blender -b --factory-startup --python tools/detect_up_axis.py -- "<projekt.blend>"
 # Kontaktabzug: importieren, normieren, rahmen, alle Kameras klein rendern, neben bestehende Renderings legen + Ränder messen (~20 s mit OptiX)
 blender -b --factory-startup --python tools/contact_sheet.py -- "<datei.step>" <ausgabeordner> [--percent 10] [--background Transparent]
+# Materialbibliothek bauen (Entscheidung A: Bildtexturen → Konstanten; Quelle = 931-...-new.blend)
+blender -b --factory-startup --python tools/build_material_library.py -- "<quelle.blend>" "<bibliothek.blend>"
 ```
 Schnelle Tests ohne GUI auch möglich mit `pip install bpy==5.2.3` in einem Python-3.13-venv (nur CPU).
 `--factory-startup` lädt keine Extensions → `core.importer.ensure_enabled()` aktiviert den STEP Importer (`default_set=True` nötig).
@@ -89,7 +96,7 @@ Blender-Extension `dis_render/` mit
 4. Eigene Teile `\d{3}-S7-\d{2}-\d{5}` oder Name enthält `Insulat|Isolat|Isolier` → `Stainless Steel.001` (**Isolatoren immer Stahl**, auch wenn cremefarben)
 5. SolidWorks-Standard-Blaugrau (0,591/0,638/0,855) → `Stainless Steel.001`; Weiß/Creme (HSV V ≥ 0,9, S ≤ 0,3) → „unsicher“ markieren, Original behalten; Grau (S < 0,25) → `Stainless Steel.001`; andere Farben → Original behalten.
 Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 ersetzten Slots wie Nathan).
-**Materialbibliothek:** zentrale `.blend` mit Stainless Steel, Stainless Steel.001, Copper, Copper Dark; beim Append vorhandene Datenblöcke wiederverwenden. Importierte Teile haben **keine UVs** → Poliigon-Texturen wirken nur als Konstanten (Entscheidung A/B: `docs/DESIGN.md` §8).
+**Materialbibliothek:** zentrale `.blend` mit Stainless Steel, Stainless Steel.001, Copper, Copper Dark; beim Append vorhandene Datenblöcke wiederverwenden. Importierte Teile haben **keine UVs** → Poliigon-Texturen wirken nur als Konstanten; **Entscheidung A**: Texturen durch genau diese Konstanten ersetzt (`docs/DESIGN.md` §8).
 
 ## Roadmap
 - **v0.1** Bilder: Projekt anlegen, Katalog, Import, Rahmung, Materialien, Hintergrund- und Stapel-Rendering, Kontaktabzug.
@@ -100,9 +107,9 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 1. ~~Repo-Gerüst + Extension-Manifest + `defaults.toml` mit obigen Konventionen.~~ (20.11.2026)
 2. ~~STEP Importer untersuchen: Operator-ID, Optionen, Hintergrundmodus, Modulname.~~ (20.11.2026, DESIGN §15)
 3. ~~Prototyp Import + Rahmung, Kontaktabzug aller 8 Kameras, Vergleich mit Nathans Renderings.~~ (20.11.2026, `core/placement.py`, `tools/contact_sheet.py`) – Unterkante überall 9 %, auch Front_Top (Nathan); Draufsicht-Maßstab bei Bedarf über `top_view_scale` (DESIGN §6).
-4. Materialregeln implementieren und gegen beide Beispielprojekte testen (`tools/compare_assignment.py`).
-5. Materialbibliothek bauen (nach Nathans Entscheidung A/B).
-6. Render-Job (GPU-Setup, Namensschema, Hintergrundprozess).
+4. ~~Materialregeln implementieren und gegen beide Beispielprojekte testen.~~ (20.11.2026, `core/materials.py`, Regeln in `defaults.toml`)
+5. ~~Materialbibliothek bauen (nach Nathans Entscheidung A/B).~~ (27.11.2026, Entscheidung A, `dis_render/assets/`)
+6. Render-Job (GPU-Setup, Namensschema, Hintergrundprozess, **Nachbelichtung pro Hintergrund**, DESIGN §10).
 
 ## Nicht ins Repo
 STEP/PDF/glTF, Renderings, Bildsequenzen, Poliigon-Texturen, `.blend1`, Katalog-Excel (siehe `.gitignore`).

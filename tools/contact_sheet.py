@@ -1,4 +1,5 @@
-"""Import + normalise + frame a STEP file in the template, render every enabled camera
+"""Import + normalise + frame a STEP file in the template, assign the preset materials
+(rules + material library; --no-materials keeps the STEP colours), render every enabled camera
 small and build a contact sheet next to the existing renders of the project.
 
 Usage:
@@ -21,7 +22,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from dis_render.core import config, importer, placement  # noqa: E402
+from dis_render.core import config, importer, materials, placement  # noqa: E402
 
 GREY = 0.5     # contact sheet background behind transparent pixels
 GAP = 6        # pixels between tiles
@@ -36,6 +37,7 @@ def parse_args():
     p.add_argument("--background", default="Transparent")
     p.add_argument("--percent", type=int, default=10)
     p.add_argument("--samples", type=int, default=32)
+    p.add_argument("--no-materials", action="store_true", help="keep the STEP colours")
     return p.parse_args(argv)
 
 
@@ -122,6 +124,14 @@ def main():
     factor = placement.normalize(res.root, floor_z, cfg["framing"]["target_size"])
     shares = placement.frame_all(res.root, scene, cfg["cameras"], cfg["framing"])
     print(f"imported {len(res.meshes)} meshes in {res.seconds:.1f} s, scale factor {factor:.3f}")
+    if not args.no_materials:
+        library = materials.load_library(config.package_path(cfg["paths"]["material_library"]),
+                                         cfg["materials"]["presets"])
+        proposals = materials.propose(res.objects, materials.load_rules(cfg["materials"]))
+        changed = materials.apply(proposals, library)
+        uncertain = sorted({p.part for p in proposals if p.uncertain})
+        print(f"materials: {changed} of {len(proposals)} slots assigned"
+              + (f", uncertain: {uncertain}" if uncertain else ""))
 
     set_background(cfg, args.background)
     device = use_gpu(scene)

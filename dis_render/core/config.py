@@ -17,7 +17,7 @@ from pathlib import Path
 
 DEFAULTS_FILE = Path(__file__).resolve().parent.parent / "config" / "defaults.toml"
 ENV_VAR = "DIS_RENDER_CONFIG"
-
+PACKAGE_DIR = DEFAULTS_FILE.parent.parent               # the add-on folder (dis_render/)
 
 # === mixing of two configurations ===
 def _merge(base: dict, override: dict) -> dict:
@@ -58,6 +58,13 @@ def load_config(*overrides: str | os.PathLike) -> dict: # config order: 1. defau
         if candidate and Path(candidate).is_file():
             cfg = _merge(cfg, _read(Path(candidate)))
     return cfg
+
+
+# === resolve a path from the configuration: relative means inside the add-on folder ===
+def package_path(value: str | os.PathLike) -> Path:
+    """Absolute paths stay as they are; relative ones are taken from the add-on folder."""
+    path = Path(value)
+    return path if path.is_absolute() else PACKAGE_DIR / path
 
 
 # === caching loaded configuration ===

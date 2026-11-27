@@ -99,3 +99,16 @@ class TestTemplateMatchesConfig(unittest.TestCase):
         cfg = config.load_config()
         enabled = [c["object"] for c in cfg["cameras"] if c["enabled"] and not c.get("top_view")]
         self.assertIn(cfg["framing"]["reference_camera"], enabled)
+
+
+class TestPackagePath(unittest.TestCase):
+    def test_relative_is_inside_the_add_on_folder(self):
+        path = config.package_path("assets/x.blend")
+        self.assertEqual(path, config.PACKAGE_DIR / "assets" / "x.blend")
+        self.assertEqual(config.PACKAGE_DIR.name, "dis_render")
+
+    def test_absolute_stays(self):
+        self.assertEqual(config.package_path("D:/somewhere/lib.blend"), Path("D:/somewhere/lib.blend"))
+
+    def test_default_material_library_exists(self):
+        self.assertTrue(config.package_path(config.load_config()["paths"]["material_library"]).is_file())

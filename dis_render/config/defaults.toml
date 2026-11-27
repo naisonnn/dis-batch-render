@@ -8,9 +8,9 @@
 [paths]
 marketing_root = "D:/Marketing"
 template = "D:/Marketing/Vorlage Produktrendering/STUDIO_DIS.blend"
-material_library = ""  # central material .blend – pending decision A/B (docs/DESIGN.md §8)
-catalog = ""           # "Checklist Product Catalog.xlsx" – set per machine
-blender = ""           # empty = the running Blender (bpy.app.binary_path); for external batch runs
+material_library = "assets/DIS_Materialbibliothek.blend"
+catalog = ""            # "Checklist Product Catalog.xlsx" – set per machine
+blender = ""            # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
 article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
@@ -136,7 +136,59 @@ cleanup_topology = false
 
 [materials]
 presets = ["Stainless Steel", "Stainless Steel.001", "Copper", "Copper Dark"]
-# The rule list follows with core/materials.py (reference: tools/rule_prototype.py).
+# Material rules (docs/DESIGN.md §7): checked top to bottom for every material slot,
+# the first matching rule wins; no match = keep the original material.
+# All criteria a rule gives must hold:
+#   name        regex searched in the part name (Python syntax; (?i) = ignore case)
+#   hue         [from, to] in degrees, may wrap around 0 (e.g. [345, 20])
+#   saturation  [min, max] 0..1    value  [min, max] 0..1   (HSV of the linear Base Color)
+#   rgb         exact colour, ± tolerance per channel
+# material = a preset name, "keep" (leave the original) or "uncertain" (keep + mark in the UI)
+[[materials.rules]]
+id = "copper-name"
+name = '\b(Cu|Copper|Kupfer|OFHC)\b'
+material = "Copper"
+
+[[materials.rules]]
+id = "copper-colour"
+hue = [345, 20]
+saturation = [0.5, 1.0]
+value = [0.45, 1.0]
+material = "Copper"
+
+[[materials.rules]]
+id = "copper-dark-colour"
+hue = [345, 20]
+saturation = [0.4, 1.0]
+value = [0.0, 0.35]
+material = "Copper Dark"
+
+[[materials.rules]]
+id = "standard-part"
+name = '(?i)^(ISO|DIN|EN)\s?\d+|M\d+(\.\d+)?\s?x\s?\d+|KerbKonus|Threaded Insert|Helicoil|Screw|Schraube|Mutter|Washer|Scheibe|Name Plate|Typenschild|Feedthrough|(?<![a-z])(Contact|Pin|Nut|SMA|SHV)(?![a-z])'
+material = "Stainless Steel"
+
+[[materials.rules]]
+id = "own-part-or-insulator"
+name = '\d{3}-S7-\d{2}-\d{5}|(?i:Insulat|Isolat|Isolier)'
+material = "Stainless Steel.001"
+
+[[materials.rules]]
+id = "solidworks-default-colour"
+rgb = [0.591, 0.638, 0.855]
+tolerance = 0.02
+material = "Stainless Steel.001"
+
+[[materials.rules]]
+id = "white"
+saturation = [0.0, 0.3]
+value = [0.9, 1.0]
+material = "uncertain"
+
+[[materials.rules]]
+id = "grey"
+saturation = [0.0, 0.25]
+material = "Stainless Steel.001"
 
 [render]
 device_order = ["OPTIX", "CUDA", "CPU"]

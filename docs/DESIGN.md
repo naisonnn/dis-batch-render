@@ -175,6 +175,7 @@ Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Elt
 
 **Validierung** (`tools/rule_prototype.py`): Von 128 Material-Slots, die Nathan in beiden Projekten ersetzt hat, sagen die Regeln **122 identisch** voraus. Abweichungen: 931 – Insulator Ring, Insulating Spacer, Suppressor Electrode (Nathan: Stainless Steel, Regel: .001); 922 – drei Teile des SHV-Feedthroughs (Nathan: .001, Regel: Stainless Steel). Beides sind Fälle, in denen Nathan projektübergreifend selbst unterschiedlich entschieden hat. Teile, bei denen er das Original behalten hat, sind überwiegend verdeckt (Dichtungen, Zentrierringe, innere Schrauben).
 
+**Umgesetzt** in `core/materials.py` (20.11.2026): Regeln als `[[materials.rules]]` in `defaults.toml` (Kriterien `name` als Regex, `hue`/`saturation`/`value` als Bereiche – Farbton darf über 0° laufen –, `rgb` ± `tolerance`; Ziel = Preset, `"keep"` oder `"uncertain"`; Grenzen inklusive). Tippfehler in Schlüsseln und kaputte Muster werden mit Regel-ID gemeldet. `propose()` liefert pro Slot einen Vorschlag – für alle 186 Slots von 931/922 identisch mit dem Prototyp. `apply(proposals, library)` prüft erst, ob alle Presets in der Bibliothek sind (alles oder nichts), und setzt auf ersetzte Originale einen **Fake User**: Blender 5.2 verwirft Materialien ohne Nutzer beim Speichern + Neuladen (verifiziert) – sonst gäbe es kein „zurück zur Originalfarbe“. Proposals enthalten bpy-Verweise → kurzlebig (nach Undo/Neuladen ungültig); gespeichert wird über Teilename + Slot-Index.
 **UI:** Tabelle Teil/Gruppe | Originalfarbe | Vorschlag | Regel | Sicherheit; Dropdown zum Ändern; „Teil isolieren“ im Viewport; Korrektur optional als neue Regel speichern; Zuordnung im Sidecar.
 
 ## 8. Materialbibliothek
@@ -187,7 +188,14 @@ Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Elt
 
 **Wichtiger Befund:** Die importierten Teile haben **keine UV-Maps** (alle 185 importierten Meshes beider Projekte geprüft; UVs haben nur die manuell erzeugten „Cut“-Objekte der Schnittansicht). Image-Texture-Nodes ohne Vector-Eingang nutzen UV → ohne UV-Map liest Cycles überall denselben Texel (per Testrender verifiziert: Bildvarianz ≈ 0). **Die 8K-Poliigon-Texturen wirken also bei normalen Renderings nur als Konstanten**; der gebürstete Look kommt allein aus der prozeduralen Gruppe. (Bei Schnittobjekten mit UVs würden sie sichtbar – relevant für v0.2.)
 
-**Offene Entscheidung (Nathan):**
+**Entscheidung (Nathan, 20.11.2026): A** – Look 1:1 behalten, Bildtexturen durch Konstanten ersetzen.
+**Umgesetzt:** `tools/build_material_library.py <quelle.blend> <bibliothek.blend>` ersetzt jeden Image-Texture-Node durch einen RGB-Node (+ Value-Node für Alpha, falls benutzt) und schreibt nur die vier Presets samt Node-Groups (`bpy.data.libraries.write`, 388 KiB, keine Bilder).
+- Konstante = was Cycles bei UV (0, 0) liest: Mittel der vier Eck-Texel (Linear + Repeat), **im gespeicherten sRGB gemittelt, dann linearisiert** – per Emissions-Render auf einer Fläche ohne UV verifiziert. Werte: BaseColor 0,4397/0,4508/0,4692 · Metallic 0,9804 · Roughness 0,2245 · Normal 0,501/0,510/1,0.
+- Normal Map (Tangent Space) ohne UV/Tangenten: Cycles nimmt die unveränderte Normale → Node bleibt, wirkt wie bisher nicht.
+- Vergleich 931 (Front, ISO_Left, Front_Top; 25 %, 128 Samples, fester Seed, ohne Denoiser): Original vs. Bibliothek weicht in 20–26 von 562 000 Pixeln um > 0,001 ab (Pfad-Divergenz durch Rundung), ein anderer Seed in ~150 000 Pixeln → visuell identisch.
+- Offen: 26 Node-Groups enthalten Duplikate (`Fresnel.001` …) – harmlos, Aufräumen optional.
+- **Ablage (Nathan, 20.11.2026):** `dis_render/assets/DIS_Materialbibliothek.blend` → wird mit der Extension ausgeliefert; Konfig `paths.material_library` relativ zum Add-on-Ordner. Laden per Append (`bpy.data.libraries.load(link=False)`), vorhandene Presets gleichen Namens werden wiederverwendet.
+Optionen zum Nachlesen:
 - **A – Look 1:1 behalten (empfohlen für v0.1):** Image-Nodes durch die Konstanten ersetzen, die Cycles heute liest (Texel bei UV (0, 0), Repeat + Linear). Keine externen Dateien mehr, kleine Bibliothek. Vorher/Nachher-Testrender pixelgenau vergleichen (Achtung: Normal Map im Tangent Space ohne UV).
 - **B – Echte Brushed-Textur** per Box-/Triplanar-Projektion (Object-Koordinaten). Sieht anders aus als bisher → nur nach Freigabe.
 
@@ -210,6 +218,13 @@ Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurie
 - GPU im Skript explizit setzen (Hintergrundprozess/Kollegen-PCs): `prefs.addons['cycles'].preferences.compute_device_type = 'OPTIX'`, `get_devices()`, alle Geräte aktivieren, `scene.cycles.device = 'GPU'`; Fallback CUDA → CPU; Denoiser OptiX → OpenImageDenoise.
 - Hintergrund-Render: Projekt speichern → `blender -b <projekt.blend> --python <render_job.py> -- --job <json>`; Fortschritt/Log in Datei, im Panel anzeigen.
 - Bestehende Dateien: warnen, nur mit Bestätigung überschreiben.
+- **Nachbelichtung (heute Photoshop, muss ins Tool – Nathan, 27.11.2026):** Grey- und Blue-Renderings hellt Nathan in Photoshop auf („Licht → Belichtung +1,2“), Bright nicht.
+  Gemessen (eigene Re-Renderings seiner Projektdateien vs. ausgelieferte PNGs, Pixel für Pixel, 25 %): Der Schritt entspricht einer **reinen linearen Verstärkung** auf dem sRGB-Bild (sRGB → linear, × 2^EV, → sRGB), gleich für alle Kanäle: **Grey +1,70 EV** (Abweichung 0,004 / 0,008), **Blue +1,65 EV** (0,024 / 0,017) – identisch bei 922 Front und 931 ISO_Left. Das nominelle „+1,2“ wirkt also wie ≈ +1,7 EV linear. Bright: unverändert (Abweichung 0,003).
+  Umsetzung geplant: pro Hintergrund ein Wert in der Konfig, nach dem Rendern auf das Bild angewendet (nicht `view_settings.exposure`: das wirkt vor AgX und sähe anders aus). Zwischenschritt in 16 bit, damit dunkle Verläufe nach der ×3,2-Verstärkung nicht stufig werden.
+  **Transparent:** Nathan hellt **nach Augenmaß** auf (27.11.2026) → kein fester Wert: lineare Verstärkung bräuchte 922 ≈ +4,7 EV, 931 ≈ +2,7 EV, Tonkurven unterschiedlich. Gemeinsam ist das Ziel: mittlere Produkthelligkeit (sRGB) 0,557 bzw. 0,529 → **≈ 0,54**.
+  Lineare Verstärkung auf diesen Zielwert brennt die Lichter aus (931: 41 % weiße Produktpixel, Nathan 13,5 %). **Blender-Belichtung vor AgX** (`view_settings.exposure`, AgX rundet Lichter weich ab) trifft besser: 922 +4,25 EV → Abweichung 0,034 bei 0,2 % ausgebrannt (Nathan 0,1 %); 931 +2,25…2,5 EV → 0,064 (Nathan brannte hier mehr aus). Visuell sehr nah (Vergleichsbild 27.11.2026).
+  **Entscheidung (Nathan, 27.11.2026): Automatik.** Transparent automatisch – Belichtung vor AgX so wählen, dass die mittlere Produkthelligkeit den Zielwert (Konfig, 0,54) erreicht; Bestimmung an einer kleinen Vorschau per `save_render` mit verschiedenen Belichtungen (kein Neu-Rendern), später optional Korrektur pro Produkt im UI (Sidecar).
+- Unsere Pipeline reproduziert die Projektdateien: Produkt-Helligkeit unseres Renderings vs. Re-Rendering von Nathans Datei 0,399/0,402 (931) und 0,119/0,120 (922). Unterschied 922: Glare im Projekt Stärke 0,5/Größe 0,5 statt 0,1/0,3 in der Vorlage (hellerer Lichthof).
 - **Transparent mit Bodenschatten (optional, v0.1 als Experiment):** Cyclorama als Shadow Catcher (`is_shadow_catcher`) mit deckendem Material statt Index 4. Nathans früherer Versuch klappte nicht gut – vermutlich, weil Bodenschatten nur von den Hintergrundlichtern kommen (Light Linking, §4). Standard: aus.
 
 ## 11. Blender-5.2-API-Fallstricke (mit bpy 5.2.3 verifiziert)
@@ -217,6 +232,8 @@ Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurie
 - Geometry-Nodes-Modifier-Eingänge: **`mod.properties.inputs.Socket_2.value`** (lesen/schreiben). Das alte `mod["Socket_2"]` wirft „this type doesn't support IDProperties“. Für Robustheit Helper mit Fallback schreiben.
 - Compositor: `scene.compositing_node_group` (statt `scene.node_tree`); `Scene.use_nodes`/`Material.use_nodes` sind deprecated (Entfernung in 6.0).
 - `.blend` sind zstd-komprimiert; Header `BLENDER17-01v0500`/`v0502`.
+- Datenblöcke ohne Nutzer (z. B. ersetzte Materialien) werden beim Speichern **nicht** mitgeschrieben – nach dem Neuladen sind sie weg. Behalten nur mit `use_fake_user = True` (verifiziert 20.11.2026).
+- Neue Materialien haben automatisch einen Node Tree mit Principled BSDF; `Material.use_nodes` ist deprecated (Entfernung in 6.0).
 - Blender 5.2 nutzt **Python 3.13**. `pip install bpy==5.2.3` (Python 3.13, venv) funktioniert für schnelle Tests ohne Blender-GUI (CPU-Cycles; OptiX dort nicht verfügbar).
 - `--factory-startup` lädt keine Nutzer-Extensions → für Import-Tests den STEP Importer explizit aktivieren: `addon_utils.enable("bl_ext.blender_org.step_importer", default_set=True)` (verifiziert; `default_set=True` ist nötig, §15). Das Repo der Extension wird auch mit `--factory-startup` gefunden.
 
@@ -235,9 +252,9 @@ dis-batch-render/
 │  │  ├─ placement.py  materials.py  render.py  sidecar.py
 │  ├─ ui/                      # Panels, Operatoren (Assistent)
 │  ├─ config/defaults.toml
+│  ├─ assets/                  # DIS_Materialbibliothek.blend (389 KiB, ohne Texturen; ausgeliefert mit der Extension)
 │  └─ wheels/                  # openpyxl, et_xmlfile
-├─ assets/                     # STUDIO_DIS.blend, DIS_Materialbibliothek.blend (klein, ohne Texturen)
-├─ tools/                      # Analyse-Skripte (vorhanden)
+├─ tools/                      # Analyse-/Bauskripte (build_material_library.py, contact_sheet.py …)
 └─ tests/                      # unittest, läuft in Blender: tests/run_tests.py
 ```
 **Tests:** Auf dem Entwicklungs-PC gibt es kein separates Python → alle Tests laufen mit Blenders Python (`blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py`). Tests mit lokalen Daten (Vorlage, STEP) werden übersprungen, wenn die Dateien fehlen; Pfade per Umgebungsvariable `DIS_TEST_*` (`tests/fixtures.py`).
