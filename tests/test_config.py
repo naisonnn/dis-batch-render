@@ -24,8 +24,22 @@ class TestDefaults(unittest.TestCase):
         self.assertEqual([c["suffix"] for c in cams if c.get("top_view")], ["Top"])
 
     def test_backgrounds(self):
-        bgs = {b["name"]: b["index"] for b in self.cfg["backgrounds"]}
-        self.assertEqual(bgs, {"Grey": 0, "Bright": 2, "Blue": 3, "Transparent": 4})
+        bgs = self.cfg["backgrounds"]
+        # a list, not a dict: every [[backgrounds]] block adds an entry, duplicates must show up
+        self.assertEqual([(b["name"], b["index"]) for b in bgs],
+                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4)])
+
+    def test_background_exposure(self):
+        """Replaces Nathan's Photoshop step (DESIGN §10)."""
+        by_name = {b["name"]: b for b in self.cfg["backgrounds"]}
+        self.assertAlmostEqual(by_name["Grey"]["post_exposure"], 1.70)
+        self.assertAlmostEqual(by_name["Blue"]["post_exposure"], 1.65)
+        self.assertNotIn("post_exposure", by_name["Bright"])
+        self.assertAlmostEqual(by_name["Transparent"]["auto_exposure"], 0.54)
+
+    def test_overwrite_existing_by_default(self):
+        """Nathan, 27.11.2026: re-rendering replaces existing images unless told otherwise."""
+        self.assertIs(self.cfg["render"]["overwrite_existing"], True)
 
     def test_patterns(self):
         n = self.cfg["naming"]
@@ -109,6 +123,10 @@ class TestPackagePath(unittest.TestCase):
 
     def test_absolute_stays(self):
         self.assertEqual(config.package_path("D:/somewhere/lib.blend"), Path("D:/somewhere/lib.blend"))
+
+    def test_default_template_exists(self):
+        """Shipped with the extension (D17); without it every template test would be skipped."""
+        self.assertTrue(config.package_path(config.load_config()["paths"]["template"]).is_file())
 
     def test_default_material_library_exists(self):
         self.assertTrue(config.package_path(config.load_config()["paths"]["material_library"]).is_file())

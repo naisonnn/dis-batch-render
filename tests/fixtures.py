@@ -2,14 +2,15 @@
 import os
 from pathlib import Path
 
-from dis_render.core.config import load_config
+from dis_render.core.config import load_config, package_path
 
 
 def _path(env: str, default: str) -> Path:
     return Path(os.environ.get(env, default))
 
 
-TEMPLATE = _path("DIS_TEST_TEMPLATE", load_config()["paths"]["template"])
+# shipped with the extension (D17): relative config paths are inside the add-on folder
+TEMPLATE = _path("DIS_TEST_TEMPLATE", str(package_path(load_config()["paths"]["template"])))
 STEP_931 = _path(
     "DIS_TEST_STEP_931",
     "D:/Marketing/931_Faraday_Cups/931-S7-09-00026_B-01_FaradayCup_30mm/Objekt-Files/"

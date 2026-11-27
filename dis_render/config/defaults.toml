@@ -7,7 +7,7 @@
 
 [paths]
 marketing_root = "D:/Marketing"
-template = "D:/Marketing/Vorlage Produktrendering/STUDIO_DIS.blend"
+template = "assets/STUDIO_DIS.blend"
 material_library = "assets/DIS_Materialbibliothek.blend"
 catalog = ""            # "Checklist Product Catalog.xlsx" – set per machine
 blender = ""            # empty = the running Blender (bpy.app.binary_path); for external batch runs
@@ -85,6 +85,7 @@ enabled = false   # does not fully cover the cyclorama
 [[backgrounds]]
 name = "Grey"
 index = 0
+post_exposure = 1.70                # EV on the finished image (replaces the Photoshop step, DESIGN.md §10)
 
 [[backgrounds]]
 name = "Bright"
@@ -93,10 +94,12 @@ index = 2
 [[backgrounds]]
 name = "Blue"
 index = 3
+post_exposure = 1.65
 
 [[backgrounds]]
 name = "Transparent"
 index = 4
+auto_exposure = 0.54                # Blender exposure chosen so that the product's mean brightness (sRGB) reaches this
 
 [framing]
 target_size = 0.4                   # largest product dimension after normalisation (m)
@@ -193,6 +196,6 @@ material = "Stainless Steel.001"
 [render]
 device_order = ["OPTIX", "CUDA", "CPU"]
 denoiser_order = ["OPTIX", "OPENIMAGEDENOISE"]
-preview_resolution_percent = 20   # contact sheet; to tune
-preview_samples = 32              # contact sheet; to tune
-overwrite_existing = false        # ask before overwriting renders
+preview_resolution_percent = 20     # contact sheet; to tune
+preview_samples = 32                # contact sheet; to tune
+overwrite_existing = true           # re-rendering replaces existing images

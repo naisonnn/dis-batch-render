@@ -22,7 +22,7 @@ import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from dis_render.core import config, importer, materials, placement  # noqa: E402
+from dis_render.core import config, importer, materials, placement, project  # noqa: E402
 
 GREY = 0.5     # contact sheet background behind transparent pixels
 GAP = 6        # pixels between tiles
@@ -113,11 +113,10 @@ def main():
     reference = args.reference or os.path.join(
         os.path.dirname(os.path.dirname(os.path.abspath(args.step))), cfg["folders"]["output"])
 
-    bpy.ops.wm.open_mainfile(filepath=cfg["paths"]["template"], load_ui=False)
+    # the template is only opened, never saved – deleting the placeholder is safe here
+    bpy.ops.wm.open_mainfile(filepath=str(config.package_path(cfg["paths"]["template"])), load_ui=False)
     scene = bpy.context.scene
-    for name in cfg["template"]["placeholder_objects"]:
-        if name in bpy.data.objects:
-            bpy.data.objects[name].hide_render = True
+    project.remove_placeholders(cfg["template"]["placeholder_objects"])
     objekt = bpy.data.collections[cfg["template"]["product_collection"]]
     res = importer.import_step(args.step, cfg["importer"], collection=objekt)
     floor_z = placement.floor_height(bpy.data.objects[cfg["template"]["cyclorama"]])

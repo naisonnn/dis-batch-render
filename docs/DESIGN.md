@@ -67,12 +67,13 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 | D14 | **Orientierung**: Import-Ausrichtung übernehmen, Prüfung über Kontaktabzug aller Kameras, Dreh-Knöpfe (±90° um X/Y/Z) | Nathan entscheidet heute per PDF/Bauchgefühl – automatisch nicht zuverlässig lösbar. |
 | D15 | **Privates Git-Repo (GitHub)**; CAD-Daten, Renderings und Texturen bleiben draußen | Versionierung/Verteilung; STEP/PDF/PNG vertraulich und groß; Poliigon-Lizenz + Größe. |
 | D16 | Konventionen: Code, Bezeichner, Commits **Englisch**; UI-Texte **Deutsch**; Kommunikation mit Nathan Deutsch | Nutzer sind deutschsprachig; Code bleibt international lesbar. (Annahme – änderbar.) |
+| D17 | **Projekt aus beliebiger Blender-Datei starten** (auch „Neu“); das Tool lädt die Studio-Vorlage selbst, speichert sie sofort als Projektdatei und arbeitet erst dann weiter. Vorlage wird **mit der Extension ausgeliefert** (`dis_render/assets/STUDIO_DIS.blend`, Konfig `paths.template` relativ zum Add-on-Ordner, per `config.toml` überschreibbar) (Nathan, 27.11.2026) | Unabhängig vom Pfad `D:MarketingVorlage Produktrendering`; Kollegen haben nach Installation alles. Studio (Lichter + Light Linking, Cylorama, Kameras, Compositor, Render-Einstellungen) nicht per Code nachbauen oder appenden (Szene-/Welt-/Compositor-Einstellungen lassen sich nicht sauber anhängen, Namenskonflikte). |
 
 ## 4. Verifizierte Fakten: `STUDIO_DIS.blend`
 
 Pfad: `D:\Marketing\Vorlage Produktrendering\STUDIO_DIS.blend` (gespeichert mit 5.x, zstd-komprimiert, Header `BLENDER17-01v0500`).
 
-**Collections:** `STUDIO_DIS_DEFAULT` → `KAMERAS`, `LICHT` (→ `OBJEKTBELEUCHTUNG` (→ `REFLEX`), `HINTERGRUNDBELEUCHTUNG`), `EMPTIES`, `HINTERGRUND` (`Cylorama` – sic, ohne „c“), `OBJEKT` (enthält Platzhalter `Test Monkey` → beim Import entfernen/ausblenden).
+**Collections:** `STUDIO_DIS_DEFAULT` → `KAMERAS`, `LICHT` (→ `OBJEKTBELEUCHTUNG` (→ `REFLEX`), `HINTERGRUNDBELEUCHTUNG`), `EMPTIES`, `HINTERGRUND` (`Cylorama` – sic, ohne „c“), `OBJEKT` (enthält Platzhalter `Test Monkey` – nur Objekt, eigenes Mesh, eigenes Material „Testcolor Monkey Orange“, eigener Copy-Location-Constraint; nichts verweist auf ihn → im neuen Projekt löschen, in der Vorlage behalten).
 
 **Light Linking (kritisch):**
 - Fülllicht, Hauptlicht, Oberlicht, Streiflicht, Linker/Rechter Reflexstreifen → Empfänger nur Collection `OBJEKT`.
@@ -140,7 +141,7 @@ Liegt im Kategorieordner `D:\Marketing\<Klasse>_<Name>\` (z. B. `931_Faraday_Cup
 Rohdaten: §14.
 
 ### Algorithmus (v0.1)
-1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; `Test Monkey` entfernen/ausblenden.
+1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; Platzhalter (`template.placeholder_objects`) im neuen Projekt **löschen** samt Mesh und nur von ihm benutztem Material (Nathan, 27.11.2026; `project.remove_placeholders`). Reihenfolge beim Anlegen: Vorlage öffnen → sofort als Projektdatei speichern → dann ändern, damit die Vorlage nie überschrieben wird.
 2. **Normieren:** Bounding Box aus evaluierten Mesh-Vertices (Welt), Produkt um Boden-Mittelpunkt so skalieren, dass größte Abmessung ≈ 0,4 m (Konfig). XY-Mitte auf (0, 0), Unterkante auf Cyclorama-Boden.
 3. **Punkte:** alle Welt-Vertices des Produkts als numpy-Array (`foreach_get`); Projektion aller Punkte in alle Kameras dauert 3 ms (931, 24 k Punkte) bzw. 13 ms (922, 128 k) → keine konvexe Hülle nötig.
 4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Punkte (unabhängig vom Zoom: `s = Δb / Δa`, s. u.). Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
@@ -216,13 +217,16 @@ Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurie
 - Pro Produkt 32 Bilder (8 Kameras × 4 Hintergründe). Dauer laut Nathan: Bright ≈ 1,5 min, andere 30–45 s → **≈ 25–30 min pro Produkt**.
 - Hintergründe können nicht aus einem Render abgeleitet werden (Farbe beeinflusst Licht/Reflexe).
 - GPU im Skript explizit setzen (Hintergrundprozess/Kollegen-PCs): `prefs.addons['cycles'].preferences.compute_device_type = 'OPTIX'`, `get_devices()`, alle Geräte aktivieren, `scene.cycles.device = 'GPU'`; Fallback CUDA → CPU; Denoiser OptiX → OpenImageDenoise.
-- Hintergrund-Render: Projekt speichern → `blender -b <projekt.blend> --python <render_job.py> -- --job <json>`; Fortschritt/Log in Datei, im Panel anzeigen.
-- Bestehende Dateien: warnen, nur mit Bestätigung überschreiben.
+- Hintergrund-Render (umgesetzt 27.11.2026, `core/job.py`): Projekt speichern → `job.start(blend, job, job_path)` schreibt die Job-Datei (JSON: `article`, `revision`, `out_dir`, `log`, optional `overwrite`, `resolution_percent`, `samples`) und startet `bpy.app.binary_path -b <projekt.blend> --python-exit-code 1 --python-expr "<import des Moduls über __name__>; main()" -- <job.json>` per `subprocess.Popen` (kehrt sofort zurück, kein Konsolenfenster). Im Kindprozess: `job.main()` → GPU-Setup, `render.render_all(..., log=…)`.
+  Log-Datei (zeilenweise, sofort geschrieben): `file: …`, `device: …`, `Transparent: exposure …`, `[i/n] <datei>` bzw. `[i/n] exists, skipped: …`, am Ende `done: k images` oder `error: <Traceback>`; Exit-Code 0/1. Das Panel liest den Fortschritt aus der letzten `[i/n]`-Zeile. Getestet mit echtem zweiten Prozess (32 Bilder, 2 %, 13 s).
+- Bestehende Dateien: **standardmäßig überschreiben** (Entscheidung Nathan, 27.11.2026 – ersetzt „nur mit Bestätigung“): Neu rendern heißt, die Bilder im `Medien-Output` werden ersetzt. Konfig `render.overwrite_existing = true`, `render.render_all(overwrite=True)` als Standard. Abschaltbar (`overwrite=False`): vorhandene Bilder werden übersprungen – nützlich, um einen abgebrochenen Lauf fortzusetzen.
 - **Nachbelichtung (heute Photoshop, muss ins Tool – Nathan, 27.11.2026):** Grey- und Blue-Renderings hellt Nathan in Photoshop auf („Licht → Belichtung +1,2“), Bright nicht.
   Gemessen (eigene Re-Renderings seiner Projektdateien vs. ausgelieferte PNGs, Pixel für Pixel, 25 %): Der Schritt entspricht einer **reinen linearen Verstärkung** auf dem sRGB-Bild (sRGB → linear, × 2^EV, → sRGB), gleich für alle Kanäle: **Grey +1,70 EV** (Abweichung 0,004 / 0,008), **Blue +1,65 EV** (0,024 / 0,017) – identisch bei 922 Front und 931 ISO_Left. Das nominelle „+1,2“ wirkt also wie ≈ +1,7 EV linear. Bright: unverändert (Abweichung 0,003).
   Umsetzung geplant: pro Hintergrund ein Wert in der Konfig, nach dem Rendern auf das Bild angewendet (nicht `view_settings.exposure`: das wirkt vor AgX und sähe anders aus). Zwischenschritt in 16 bit, damit dunkle Verläufe nach der ×3,2-Verstärkung nicht stufig werden.
   **Transparent:** Nathan hellt **nach Augenmaß** auf (27.11.2026) → kein fester Wert: lineare Verstärkung bräuchte 922 ≈ +4,7 EV, 931 ≈ +2,7 EV, Tonkurven unterschiedlich. Gemeinsam ist das Ziel: mittlere Produkthelligkeit (sRGB) 0,557 bzw. 0,529 → **≈ 0,54**.
   Lineare Verstärkung auf diesen Zielwert brennt die Lichter aus (931: 41 % weiße Produktpixel, Nathan 13,5 %). **Blender-Belichtung vor AgX** (`view_settings.exposure`, AgX rundet Lichter weich ab) trifft besser: 922 +4,25 EV → Abweichung 0,034 bei 0,2 % ausgebrannt (Nathan 0,1 %); 931 +2,25…2,5 EV → 0,064 (Nathan brannte hier mehr aus). Visuell sehr nah (Vergleichsbild 27.11.2026).
+  Pro Ansicht oder pro Produkt? Nathans 8 transparente 922-Ansichten haben sehr unterschiedliche Produkthelligkeit (Side 0,22 … Front_Right 0,60). Mit **einer** Belichtung für alle Ansichten (+4,0 EV) treffen 6 von 8 auf ≈ ±0,03 (Front, Front_L/R, Front_Top, ISO_L/R); Side und Top hat er deutlich dunkler gelassen. → Vorschlag: Belichtung **einmal pro Produkt** an der `reference_camera` (Frontansicht) bestimmen und für alle Ansichten verwenden (einheitlicher Look; die dünne Seitenansicht würde sonst stark aufgehellt).
+  `render.auto_exposure` vorab getestet: 922 Front +4,04 EV, 931 ISO_Left +2,58 EV, 931 Front +3,17 EV, je < 1,1 s (Vorschau 10 %, 16 Samples, 12 Bisektionsschritte); Gegenprobe bei 25 %/128 Samples: Produktmittel 0,535–0,537 (Ziel 0,54).
   **Entscheidung (Nathan, 27.11.2026): Automatik.** Transparent automatisch – Belichtung vor AgX so wählen, dass die mittlere Produkthelligkeit den Zielwert (Konfig, 0,54) erreicht; Bestimmung an einer kleinen Vorschau per `save_render` mit verschiedenen Belichtungen (kein Neu-Rendern), später optional Korrektur pro Produkt im UI (Sidecar).
 - Unsere Pipeline reproduziert die Projektdateien: Produkt-Helligkeit unseres Renderings vs. Re-Rendering von Nathans Datei 0,399/0,402 (931) und 0,119/0,120 (922). Unterschied 922: Glare im Projekt Stärke 0,5/Größe 0,5 statt 0,1/0,3 in der Vorlage (hellerer Lichthof).
 - **Transparent mit Bodenschatten (optional, v0.1 als Experiment):** Cyclorama als Shadow Catcher (`is_shadow_catcher`) mit deckendem Material statt Index 4. Nathans früherer Versuch klappte nicht gut – vermutlich, weil Bodenschatten nur von den Hintergrundlichtern kommen (Light Linking, §4). Standard: aus.
@@ -270,7 +274,7 @@ dis-batch-render/
 3. Kalibrierung: Schlankheits-Schwellen, `w_max`, Draufsicht-Regel – am besten mit einem breiten Produkt (z. B. Slit System, Type M) testen.
 4. Shadow Catcher für Transparent (§10).
 5. Pfad zum Produktkatalog. (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
-6. Vorlage aufräumen (optional): doppelter/leerer Track-To, Test Monkey.
+6. Vorlage aufräumen (optional): doppelter/leerer Track-To. (Test Monkey bleibt in der Vorlage, das Tool löscht ihn im Projekt.)
 
 ## 14. Analyse-Rohdaten
 

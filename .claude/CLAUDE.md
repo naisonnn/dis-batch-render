@@ -8,7 +8,7 @@ Auftraggeber/Nutzer: Nathan Richter (Marketing). Muss auch für Kollegen **ohne 
 
 ## Status (20.11.2026)
 - Anforderungen geklärt, Vorlage und zwei Beispielprojekte analysiert, Regeln abgeleitet.
-- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (79 Tests grün).
+- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (113 Tests grün, Laufzeit ~1 min – rendern winzige Bilder, starten einen zweiten Blender).
 - Stand 27.11.2026: `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
 - `core/materials.py` fertig (Regeln aus `[[materials.rules]]`, `propose`/`apply`, identisch mit Prototyp).
 - Materialbibliothek: Entscheidung **A** (Look 1:1). `tools/build_material_library.py` baut sie (388 KiB, keine Texturen, Render-Vergleich identisch); liegt in `dis_render/assets/DIS_Materialbibliothek.blend` (wird mit ausgeliefert); `materials.load_library` + `config.package_path` fertig (79 Tests grün).
@@ -59,7 +59,7 @@ Schnelle Tests ohne GUI auch möglich mit `pip install bpy==5.2.3` in einem Pyth
 `--factory-startup` lädt keine Extensions → `core.importer.ensure_enabled()` aktiviert den STEP Importer (`default_set=True` nötig).
 
 ## Harte Fakten zur Vorlage (nicht vergessen!)
-- **Light Linking:** Objektlichter beleuchten nur die Collection **`OBJEKT`** → importierte Teile MÜSSEN dort landen. Platzhalter `Test Monkey` entfernen/ausblenden.
+- **Light Linking:** Objektlichter beleuchten nur die Collection **`OBJEKT`** → importierte Teile MÜSSEN dort landen. Platzhalter `Test Monkey` im neuen Projekt **löschen** (Objekt + Mesh + Material, nicht nur ausblenden); in der Vorlage bleibt er (Nathan, 27.11.2026). Neue Projektdatei zuerst unter ihrem Namen speichern, dann ändern – die Vorlage nie überschreiben.
 - Cyclorama-Objekt heißt **`Cylorama`** (sic). Boden bei Z = −0,3125 (dynamisch aus Mesh lesen).
 - Hintergrund: Geometry-Nodes-Modifier `GeometryNodes`, Eingang `Socket_2`. **Blender 5.2: `mod.properties.inputs.Socket_2.value`** (nicht `mod["Socket_2"]`).
   Index → Name: **0 Grey · 2 Bright · 3 Blue · 4 Transparent** (1 ungenutzt). Film Transparent ist immer an.
@@ -86,6 +86,7 @@ Blender-Extension `dis_render/` mit
 - `core/` – reines bpy ohne UI: config, catalog (Excel lesen, openpyxl als Wheel), project (Ordner/Namen), importer (STEP Importer, austauschbar), placement, materials, render (GPU-Setup, Warteschlange), sidecar (JSON pro Produkt).
 - `ui/` – Assistent im N-Panel: Projekt → Import → Materialien → Kontrolle (Kontaktabzug aller Kameras) → Rendern.
 - Rendern im separaten `blender -b`-Prozess (Blender bleibt bedienbar); derselbe Weg für Stapel.
+- **Neues Projekt aus jeder Blender-Datei** (auch „Neu“): Tool lädt die Vorlage selbst → sofort als Projektdatei speichern → dann ändern. Vorlage wird mit der Extension ausgeliefert (`dis_render/assets/STUDIO_DIS.blend`, `paths.template` relativ zum Add-on-Ordner; DESIGN D17, Nathan 27.11.2026).
 
 ## Kernregeln
 **Rahmung:** Produkt auf größte Abmessung ≈ 0,4 m normieren, XY zentrieren, Unterkante auf den Boden. Pro Kamera (außer Draufsicht): tiefster Punkt bei **9 %** der Bildhöhe, Produkthöhe **50 %**, bei schmalen hohen Produkten bis **80 %** (Schlankheit Höhe/Breite der Frontansicht ≤ 1,5 → 50 %, ≥ 3,0 → 80 %, linear dazwischen), Breite ≤ 60 %, horizontal zentriert. Draufsicht zentriert. Schwellen kalibrierbar.
@@ -109,7 +110,9 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 3. ~~Prototyp Import + Rahmung, Kontaktabzug aller 8 Kameras, Vergleich mit Nathans Renderings.~~ (20.11.2026, `core/placement.py`, `tools/contact_sheet.py`) – Unterkante überall 9 %, auch Front_Top (Nathan); Draufsicht-Maßstab bei Bedarf über `top_view_scale` (DESIGN §6).
 4. ~~Materialregeln implementieren und gegen beide Beispielprojekte testen.~~ (20.11.2026, `core/materials.py`, Regeln in `defaults.toml`)
 5. ~~Materialbibliothek bauen (nach Nathans Entscheidung A/B).~~ (27.11.2026, Entscheidung A, `dis_render/assets/`)
-6. Render-Job (GPU-Setup, Namensschema, Hintergrundprozess, **Nachbelichtung pro Hintergrund**, DESIGN §10).
+6. Render-Job (DESIGN §10): `core/render.py` mit GPU-Setup, Hintergrund, Nachbelichtung (`post_expose`, `auto_exposure` einmal pro Produkt an der Frontansicht), `render_view`, `render_all` und `project.render_file_name` fertig (27.11.2026). Vorhandene Bilder werden **standardmäßig überschrieben** (Nathan, 27.11.2026). Hintergrundprozess `core/job.py` (`start` → zweiter `blender -b`, `main` → Log-Datei mit `[i/n]`-Zeilen) fertig (27.11.2026).
+7. `project.py`: Projekt anlegen nach D17 (Vorlage laden → sofort als `<Artikelnummer>_<Revision>.blend` speichern → Platzhalter löschen, Import …), Ordner/Namen, Katalog.
+8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei).
 
 ## Nicht ins Repo
 STEP/PDF/glTF, Renderings, Bildsequenzen, Poliigon-Texturen, `.blend1`, Katalog-Excel (siehe `.gitignore`).
