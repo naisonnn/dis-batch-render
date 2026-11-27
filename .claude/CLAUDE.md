@@ -111,7 +111,7 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 4. ~~Materialregeln implementieren und gegen beide Beispielprojekte testen.~~ (20.11.2026, `core/materials.py`, Regeln in `defaults.toml`)
 5. ~~Materialbibliothek bauen (nach Nathans Entscheidung A/B).~~ (27.11.2026, Entscheidung A, `dis_render/assets/`)
 6. Render-Job (DESIGN §10): `core/render.py` mit GPU-Setup, Hintergrund, Nachbelichtung (`post_expose`, `auto_exposure` einmal pro Produkt an der Frontansicht), `render_view`, `render_all` und `project.render_file_name` fertig (27.11.2026). Vorhandene Bilder werden **standardmäßig überschrieben** (Nathan, 27.11.2026). Hintergrundprozess `core/job.py` (`start` → zweiter `blender -b`, `main` → Log-Datei mit `[i/n]`-Zeilen) fertig (27.11.2026).
-7. `project.py`: Projekt anlegen nach D17 (Vorlage laden → sofort als `<Artikelnummer>_<Revision>.blend` speichern → Platzhalter löschen, Import …), Ordner/Namen, Katalog.
+7. `project.py`: Projekt anlegen nach D17 (Vorlage laden → sofort als `<Artikelnummer>_<Revision>.blend` speichern → Platzhalter löschen, Import …), Ordner/Namen, Katalog. **Bestehende Projektdatei standardmäßig geschützt** (`FileExistsError`, ersetzen nur mit `overwrite=True`; Nathan, 27.11.2026) – anders als Renderings.
 8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei).
 
 ## Nicht ins Repo

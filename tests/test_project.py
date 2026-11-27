@@ -1,10 +1,12 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 import bpy
 
 from dis_render.core import config, project
-from fixtures import TEMPLATE
+from fixtures import STEP_931, TEMPLATE
 
 CFG = config.load_config()
 
@@ -79,3 +81,139 @@ class TestRenderFileName(unittest.TestCase):
         naming = {"render_file": "{camera}-{background}-{article}.png"}
         self.assertEqual(project.render_file_name(naming, "931-S7-09-00026", "B-01", "Grey", "ISO_Left"),
                          "ISO_Left-Grey-931-S7-09-00026.png")
+
+
+class TestCheckIds(unittest.TestCase):
+    naming = CFG["naming"]
+
+    def test_valid(self):
+        for article, revision in (("931-S7-09-00026", "B-01"), ("922-S7-10-00001", "A-01")):
+            project.check_ids(self.naming, article, revision)          # no exception
+
+    def test_invalid(self):
+        for article, revision in (("931-S7-09-0026", "B-01"),         # one digit short
+                                  ("931-S7-09-00026", "B01"),         # dash missing
+                                  (" 931-S7-09-00026", "B-01"),       # leading blank
+                                  ("931-S7-09-00026\n", "B-01"),      # "$" alone would let this pass
+                                  ("931-S7-09-00026", "b-01")):
+            with self.subTest(article=article, revision=revision):
+                with self.assertRaises(ValueError):
+                    project.check_ids(self.naming, article, revision)
+
+
+class TestFindCategoryFolder(unittest.TestCase):
+    pattern = CFG["naming"]["category_folder_pattern"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        for name in ("931_Faraday_Cups", "922_Electrostatic_Deflectors", "Slit System"):
+            os.mkdir(os.path.join(self.tmp.name, name))
+        open(os.path.join(self.tmp.name, "933_notes.txt"), "w").close()   # a file, not a folder
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def find(self, article):
+        return project.find_category_folder(self.tmp.name, article, self.pattern)
+
+    def test_by_class_number(self):
+        self.assertEqual(self.find("931-S7-09-00026").name, "931_Faraday_Cups")
+        self.assertEqual(self.find("922-S7-09-00003").name, "922_Electrostatic_Deflectors")
+
+    def test_none_when_missing_or_only_a_file(self):
+        self.assertIsNone(self.find("999-S7-09-00001"))
+        self.assertIsNone(self.find("933-S7-09-00001"))
+
+    def test_ambiguous(self):
+        os.mkdir(os.path.join(self.tmp.name, "931_Old"))
+        with self.assertRaises(ValueError):
+            self.find("931-S7-09-00026")
+
+    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
+    def test_real_marketing_folder(self):
+        folder = project.find_category_folder(CFG["paths"]["marketing_root"], "931-S7-09-00026", self.pattern)
+        self.assertEqual(folder.name, "931_Faraday_Cups")
+
+
+class TestProjectPaths(unittest.TestCase):
+    def paths(self, short_name="FaradayCup_30mm", article="931-S7-09-00026", revision="B-01"):
+        return project.project_paths(CFG, "D:/Marketing/931_Faraday_Cups", article, revision, short_name)
+
+    def test_naming_scheme(self):
+        p = self.paths()
+        folder = Path("D:/Marketing/931_Faraday_Cups/931-S7-09-00026_B-01_FaradayCup_30mm")
+        self.assertEqual(p.folder, folder)
+        self.assertEqual(p.blend, folder / "931-S7-09-00026_B-01.blend")      # without short name
+        self.assertEqual((p.output.name, p.objects.name, p.sequences.name),
+                         ("Medien-Output", "Objekt-Files", "Render"))
+        for sub in (p.blend, p.output, p.objects, p.sequences):
+            self.assertEqual(sub.parent, folder)
+
+    def test_existing_short_names_are_valid(self):
+        for name in ("FaradayCup_30mm", "Einzel_Lens_ISO-F100", "FaradayCup_CF63-250mm_WaterCooled_200W",
+                     "Deflector_ISO-F100"):
+            self.paths(short_name=name)                                         # no exception
+
+    def test_invalid_input(self):
+        for kwargs in ({"short_name": "Faraday Cup"}, {"short_name": "Cup/30"}, {"short_name": ""},
+                       {"short_name": "_lead"}, {"short_name": "Ablenkeinheit_ü"},
+                       {"article": "931-S7-09-0026"}, {"revision": "B01"}):
+            with self.subTest(**kwargs):
+                with self.assertRaises(ValueError):
+                    self.paths(**kwargs)
+
+    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
+    def test_matches_an_existing_project(self):
+        p = project.project_paths(CFG, project.find_category_folder(
+            CFG["paths"]["marketing_root"], "931-S7-09-00026", CFG["naming"]["category_folder_pattern"]),
+            "931-S7-09-00026", "B-01", "FaradayCup_30mm")
+        self.assertTrue(p.blend.is_file())
+        self.assertTrue(p.output.is_dir())
+
+
+@unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")
+class TestCreateProject(unittest.TestCase):
+    """In a temporary marketing folder – never on the real drive."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.template_mtime = os.path.getmtime(TEMPLATE)
+        category = Path(self.tmp.name) / "931_Faraday_Cups"           # does not exist yet
+        self.paths = project.project_paths(CFG, category, "931-S7-09-00026", "B-01", "FaradayCup_30mm")
+
+    def tearDown(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.tmp.cleanup()
+
+    def test_creates_folders_step_and_project_file(self):
+        step = project.create_project(CFG, self.paths, STEP_931)
+        self.assertEqual(Path(bpy.data.filepath), self.paths.blend)   # the open file is the project
+        for folder in (self.paths.output, self.paths.objects, self.paths.sequences):
+            self.assertTrue(folder.is_dir(), folder)
+        self.assertEqual(step, self.paths.objects / STEP_931.name)
+        self.assertEqual(step.stat().st_size, STEP_931.stat().st_size)
+        self.assertNotIn("Test Monkey", bpy.data.objects)
+
+    def test_saved_file_has_studio_without_placeholder(self):
+        project.create_project(CFG, self.paths, STEP_931)
+        bpy.ops.wm.read_homefile(use_empty=True)
+        bpy.ops.wm.open_mainfile(filepath=str(self.paths.blend))
+        self.assertNotIn("Test Monkey", bpy.data.objects)
+        self.assertIn(CFG["template"]["cyclorama"], bpy.data.objects)
+        for cam in CFG["cameras"]:
+            self.assertIn(cam["object"], bpy.data.objects)
+
+    def test_existing_project_is_protected(self):
+        """Nathan, 27.11.2026: an existing project file is only replaced when asked to."""
+        project.create_project(CFG, self.paths, STEP_931)
+        with self.assertRaises(FileExistsError):
+            project.create_project(CFG, self.paths, STEP_931)
+
+    def test_overwrite_with_the_step_already_in_the_project(self):
+        step = project.create_project(CFG, self.paths, STEP_931)
+        project.create_project(CFG, self.paths, step, overwrite=True)  # copy onto itself is skipped
+        self.assertEqual([p.name for p in self.paths.objects.iterdir()], [STEP_931.name])
+
+    def test_template_never_written(self):
+        project.create_project(CFG, self.paths, STEP_931)
+        self.assertEqual(os.path.getmtime(TEMPLATE), self.template_mtime)

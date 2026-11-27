@@ -17,6 +17,7 @@ article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
 revision_pattern = '^[A-Z]-\d{2}$'
 category_folder_pattern = '^(\d{3})_'        # category folder found by article prefix, e.g. "931_"
 project_folder = "{article}_{revision}_{short_name}"
+short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: letters, digits, _ and -
 blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
 

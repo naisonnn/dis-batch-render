@@ -129,6 +129,10 @@ Liegt im Kategorieordner `D:\Marketing\<Klasse>_<Name>\` (z. B. `931_Faraday_Cup
 
 **Inhalt Projektordner:** `<Artikelnummer>_<Revision>.blend` · `Medien-Output/` (fertige Bilder) · `Objekt-Files/` (STEP, PDF; die dort liegenden `.gltf/.bin` stammen von früheren Importen – STEP Importer 1.2.1 legt keine mehr ab, §15) · `Render/` (Bildsequenzen für Videos).
 
+**Projekt anlegen** (`project.py`, 27.11.2026): `check_ids` (Muster aus `naming`, `re.fullmatch` – `$` allein ließe einen Zeilenumbruch am Ende durch), `find_category_folder` (Ordner mit Präfix `931_` unter `marketing_root`, `None` wenn keiner, Fehler bei mehreren), `project_paths` (alle Pfade nach Schema; prüft auch den Kurznamen gegen `naming.short_name_pattern` = Buchstaben/Ziffern/`_`/`-`, passt auf alle 22 vorhandenen Projekte), `create_project` (Ordner anlegen, STEP nach `Objekt-Files` kopieren, Vorlage laden → sofort als Projektdatei speichern → Platzhalter löschen; D17).
+**Bestehende Projektdatei: standardmäßig geschützt** (Entscheidung Nathan, 27.11.2026): `create_project` wirft `FileExistsError`, ersetzt nur mit `overwrite=True`. Der Assistent bietet dann „Bestehendes Projekt öffnen“ oder „Neu anlegen (ersetzt die Projektdatei)“. Grund: In der Projektdatei steckt Handarbeit (Materialkorrekturen, Drehungen, Schnitte) – anders als die jederzeit neu erzeugbaren Renderings (die werden standardmäßig überschrieben, §10).
+Fallstrick Windows/Python 3.13: `shutil.copy2` einer Datei auf sich selbst (STEP liegt schon in `Objekt-Files`) wirft `PermissionError` (WinError 32) statt `SameFileError` → vorher mit `os.path.samefile` prüfen. `bpy.ops.wm.open_mainfile` verwirft ungespeicherte Änderungen ohne Rückfrage → der Assistent fragt vorher (`bpy.data.is_dirty`).
+
 **Formate:** Artikelnummer `^\d{3}-S7-\d{2}-\d{5}$` (meist `S7-09`, Motorsteuerungen `S7-10`). Revision `^[A-Z]-\d{2}$` (in der Praxis `[A-Z]-01`; „UE“ ist irrelevant).
 
 ## 6. Platzierung & Rahmung (Spezifikation)

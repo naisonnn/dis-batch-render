@@ -2,7 +2,15 @@
 (docs/DESIGN.md §5)."""
 
 # === imports ===
+import os
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
 import bpy
+
+from . import config
 
 
 # === delete the template's placeholder objects (e.g. "Test Monkey") ===
@@ -33,3 +41,82 @@ def render_file_name(naming: dict, article: str, revision: str, background: str,
     background name and camera suffix."""
     return naming["render_file"].format(article=article, revision=revision, 
                                         background=background, camera=camera)
+
+
+# === check article number and revision against the configured patterns ===
+def check_ids(naming: dict, article: str, revision: str) -> None:
+    """Raise ValueError with a readable message if the article number or revision does not
+    fit cfg["naming"]."""
+    if not re.fullmatch(naming["article_pattern"], article):
+        raise ValueError(f"Article number {article!r} does not match "
+                         f"{naming['article_pattern']}")
+    if not re.fullmatch(naming["revision_pattern"], revision):
+        raise ValueError(f"Revision {revision!r} does not match "
+                         f"{naming['revision_pattern']}")
+
+
+# === category folder of an article ===
+def find_category_folder(root, article: str, pattern: str) -> Path | None:
+    """The folder under `root` whose name starts with the article's class number
+    (cfg["naming"]["category_folder_pattern"]), or None."""
+    found = []
+    for folder in sorted(Path(root).iterdir()):
+        match = re.match(pattern, folder.name)
+        if folder.is_dir() and match and match.group(1) == article[:3]:
+            found.append(folder)
+    if len(found) > 1:
+        raise ValueError(f"Several category folders for {article[:3]}: "
+                         f"{[f.name for f in found]}")
+    return found[0] if found else None
+
+
+# === all paths of a product's project, following the naming scheme ===
+@dataclass
+class ProjectPaths:
+    folder: Path
+    blend: Path         # folder / <product-name>.blend
+    output: Path        # folder / Medien-Output (final images)
+    objects: Path       # folder / Objekt-Files (.STEP, .PDF)
+    sequences: Path     # folder / Render (image sequences for videos)
+
+
+def project_paths(cfg: dict, category_folder, article: str, revision: str,
+                   short_name: str) -> ProjectPaths:
+    """Paths of the project after cfg["naming"] and cfg["folders"]; checks article
+    number, revision and short name first (ValueError)."""
+    naming, folders = cfg["naming"], cfg["folders"]
+    check_ids(naming, article, revision)
+    if not re.fullmatch(naming["short_name_pattern"], short_name):
+        raise ValueError(f"Short name {short_name!r} does not match "
+                         f"{naming['short_name_pattern']}")
+    folder = Path(category_folder) / naming["project_folder"].format(
+        article=article, revision=revision, short_name=short_name)
+    return ProjectPaths(
+        folder=folder,
+        blend=folder / naming["blend_file"].format(article=article, revision=revision),
+        output=folder / folders["output"],
+        objects=folder / folders["objects"],
+        sequences=folder / folders["sequences"])
+
+
+# === create a new project from the template (D17) ===
+def create_project(cfg: dict, paths: ProjectPaths, step_file, 
+                   overwrite: bool = False) -> Path:
+    """Create the folders, copy the .STEP file into Objekt-Files, load the template, 
+    save it at one as the project file and only then change it (D17) - the template
+    on the disk is never written. An existing project file raises FileExistsError
+    unless `overwrite`. 
+    Returns the .STEP file inside the project."""
+    if paths.blend.exists() and not overwrite:
+        raise FileExistsError(f"Project file already exists: {paths.blend}")
+    for folder in (paths.output, paths.objects, paths.sequences):
+        folder.mkdir(parents=True, exist_ok=True)
+    step_copy = paths.objects / Path(step_file).name
+    if not (step_copy.exists() and os.path.samefile(step_file, step_copy)):
+        shutil.copy2(step_file, step_copy)
+    bpy.ops.wm.open_mainfile(filepath=str(config.package_path(cfg["paths"]["template"])))
+    bpy.ops.wm.save_as_mainfile(filepath=str(paths.blend))
+    # from here on, saving hits the project
+    remove_placeholders(cfg["template"]["placeholder_objects"])
+    bpy.ops.wm.save_mainfile()
+    return step_copy
