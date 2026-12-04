@@ -28,6 +28,65 @@ class TestRegistration(unittest.TestCase):
         self.assertFalse(hasattr(bpy.types, "DISRENDER_PT_main"))
 
 
+class TestImageWindow(unittest.TestCase):
+    def test_without_windows(self):
+        """Background Blender has no user interface: nothing to show, no error, no image loaded."""
+        from dis_render.ui import image_window
+        self.assertFalse(image_window.show_image("not_there.png", "Kontaktabzug"))
+        self.assertNotIn("Kontaktabzug", bpy.data.images)
+
+    def test_find_editor(self):
+        """The search through windows -> areas, which show_image skips in background
+        Blender. A background Blender still has one window with areas to search."""
+        from dis_render.ui import image_window
+        image = bpy.data.images.new("Kontaktabzug-Test", 4, 4)
+        area = bpy.context.window_manager.windows[0].screen.areas[0]
+        old_type = area.type
+        try:
+            self.assertIsNone(image_window._find_editor(image))
+            area.type = "IMAGE_EDITOR"
+            area.spaces.active.image = image
+            self.assertEqual(image_window._find_editor(image), area)
+        finally:
+            area.type = old_type
+            bpy.data.images.remove(image)
+
+
+class TestPanelTexts(unittest.TestCase):
+    """draw() with a recording stand-in for the layout: which texts the panel shows."""
+
+    def setUp(self):
+        self.ops = dis_render.ui.operators
+        self.saved = dict(self.ops._job)
+
+    def tearDown(self):
+        self.ops._job.update(self.saved)
+
+    def texts(self, running, state, done, total, sheet=None):
+        from unittest import mock
+        from dis_render.core import job
+        from dis_render.ui import panel
+        self.ops._job.update(process=object() if running else None, sheet=sheet,
+                             progress=job.Progress(state, done, total, ""))
+        layout = mock.MagicMock()
+        panel.DISRENDER_PT_main.draw(mock.Mock(layout=layout), bpy.context)
+        return [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+
+    def test_contact_sheet_running(self):
+        self.assertIn("Kontaktabzug: Vorbereitung …", self.texts(True, "starting", 0, 0, "x.png"))
+        self.assertIn("Kontaktabzug: 3 von 8 Bildern", self.texts(True, "running", 3, 8, "x.png"))
+
+    def test_render_running(self):
+        self.assertIn("Vorbereitung …", self.texts(True, "starting", 0, 0))
+        self.assertIn("3 von 32 Bildern", self.texts(True, "running", 3, 32))
+
+    def test_done(self):
+        texts = self.texts(False, "done", 8, 8, "x.png")
+        self.assertIn("Kontaktabzug fertig", texts)
+        self.assertNotIn("Ordner öffnen", texts)
+        self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+
 @unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")
 class TestNewProjectOperator(unittest.TestCase):
     """The marketing root is redirected to a temporary folder via DIS_RENDER_CONFIG."""
@@ -183,6 +242,33 @@ class TestRenderOperators(unittest.TestCase):
         self.assertEqual((p.state, p.done, p.total), ("done", n, n))
         self.assertEqual(len(list(self.paths.output.iterdir())), n)
         self.assertTrue(bpy.ops.dis_render.render.poll())           # can render again
+
+    def test_contact_sheet(self):
+        """Nathan, 04.12.2026: Grey, all cameras, one PNG in the project folder."""
+        ops = dis_render.ui.operators
+        n = sum(c["enabled"] for c in config.get()["cameras"])
+        sheet = self.paths.folder / "931-S7-09-00026_B-01_Contact_Sheet.png"
+        self.assertEqual(ops.contact_sheet_file(bpy.context.scene), sheet)
+        self.assertFalse(bpy.ops.dis_render.show_contact_sheet.poll())    # nothing to show yet
+        self.assertEqual(bpy.ops.dis_render.contact_sheet(), {"FINISHED"})
+        self.assertTrue(ops.is_contact_sheet_job())
+        self.assertFalse(bpy.ops.dis_render.contact_sheet.poll())         # one job at a time
+        self.assertFalse(bpy.ops.dis_render.render.poll())
+        p = self.watch()
+        self.assertEqual((p.state, p.done, p.total), ("done", n, n))
+        self.assertTrue(sheet.is_file())
+        self.assertFalse(self.paths.output.exists() and any(self.paths.output.iterdir()))   # nothing delivered
+        self.assertTrue(bpy.ops.dis_render.show_contact_sheet.poll())
+        with self.assertRaises(RuntimeError):                             # background Blender: no window
+            bpy.ops.dis_render.show_contact_sheet()
+        bpy.ops.dis_render.render()                                       # a normal job afterwards ...
+        self.assertFalse(ops.is_contact_sheet_job())                      # ... is no contact sheet
+
+    def test_contact_sheet_file_needs_a_project(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.assertIsNone(dis_render.ui.operators.contact_sheet_file(bpy.context.scene))
+        self.assertFalse(bpy.ops.dis_render.contact_sheet.poll())
+        self.assertFalse(bpy.ops.dis_render.show_contact_sheet.poll())
 
     def test_cancel(self):
         bpy.ops.dis_render.render()

@@ -78,6 +78,15 @@ class TestDefaults(unittest.TestCase):
             "931-S7-09-00026_B-01_FaradayCup_30mm",
         )
         self.assertEqual(n["blend_file"].format(**ids), "922-S7-09-00003_B-01.blend")
+        self.assertEqual(n["contact_sheet_file"].format(**ids), "922-S7-09-00003_B-01_Contact_Sheet.png")
+
+    def test_contact_sheet_settings(self):
+        """Nathan, 04.12.2026: the contact sheet uses Grey (looks like the delivered images)."""
+        r = self.cfg["render"]
+        self.assertEqual(r["preview_background"], "Grey")
+        self.assertIn(r["preview_background"], [b["name"] for b in self.cfg["backgrounds"]])
+        self.assertTrue(1 <= r["preview_resolution_percent"] <= 100)
+        self.assertGreater(r["preview_samples"], 0)
 
 
 class TestOverrides(unittest.TestCase):

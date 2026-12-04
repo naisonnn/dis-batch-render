@@ -20,6 +20,7 @@ project_folder = "{article}_{revision}_{short_name}"
 short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: letters, digits, _ and -
 blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
+contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
 
 [folders]
 output = "Medien-Output"            # finished images
@@ -202,6 +203,7 @@ material = "Stainless Steel.001"
 [render]
 device_order = ["OPTIX", "CUDA", "CPU"]
 denoiser_order = ["OPTIX", "OPENIMAGEDENOISE"]
+preview_background = "Grey"         # contact sheet: looks like the delivered images
 preview_resolution_percent = 20     # contact sheet; to tune
 preview_samples = 32                # contact sheet; to tune
 overwrite_existing = true           # re-rendering replaces existing images

@@ -48,19 +48,26 @@ class DISRENDER_PT_main(bpy.types.Panel):
         box = layout.box()
         box.label(text="Rendern", icon="RENDER_STILL")
         running, progress = operators.render_state()
+        sheet = operators.is_contact_sheet_job()
         if running:
+            what = "Kontaktabzug: " if sheet else ""
             if progress.total:
                 box.progress(factor=progress.done / progress.total, type="BAR",
-                             text=f"{progress.done} von {progress.total} Bildern")
+                             text=f"{what}{progress.done} von {progress.total} Bildern")
             else:
-                box.progress(factor=0.0, type="BAR", text="Vorbereitung …")
+                box.progress(factor=0.0, type="BAR", text=f"{what}Vorbereitung …")
             box.operator("dis_render.cancel_render", icon="CANCEL")
             return
+        row = box.row(align=True)
+        row.operator("dis_render.contact_sheet", text="Kontaktabzug", icon="IMAGE_DATA")
+        row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
         box.operator("dis_render.render", text="Alle Bilder rendern", 
                      icon="RENDER_STILL")
         if progress is None:
             return
-        if progress.state == "done":
+        if progress.state == "done" and sheet:
+            box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
+        elif progress.state == "done":
             box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
             if bpy.data.filepath:
                 output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]

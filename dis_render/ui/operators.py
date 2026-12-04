@@ -6,6 +6,7 @@ from pathlib import Path
 import bpy
 
 from ..core import config, job, pipeline, project
+from . import image_window
 
 
 # === new project: template -> project file -> import -> framing -> materials ===
@@ -98,7 +99,23 @@ class DISRENDER_OT_turn_product(bpy.types.Operator):
 
 
 # === the running render job (one at a time) and the timer that watches it ===
-_job = {"process": None, "log": None, "progress": None, "cancelled": False}
+_job = {"process": None, "log": None, "progress": None, "cancelled": False, 
+        "sheet": None}
+SHEET_IMAGE = "Kontaktabzug"        # name of the image in Blender's Image Editor
+
+
+def is_contact_sheet_job() -> bool:
+    """Is the running (or last) job a contact sheet? - for the panel."""
+    return _job["sheet"] is not None
+
+
+def contact_sheet_file(scene: bpy.types.Scene) -> Path | None:
+    """Where the contact sheet of the open project is written (None: no project.)"""
+    info = project.read_info(scene)
+    if info is None or not bpy.data.filepath:
+        return None
+    name = config.get()["naming"]["contact_sheet_file"].format(**info)
+    return Path(bpy.data.filepath).parent / name
 
 
 def render_state():
@@ -124,7 +141,36 @@ def _poll_job():
         _job["progress"] = job.Progress("error", p.done, p.total, 
         f"Exit code {process.returncode}")
     _job["process"] = None
+    if _job["progress"].state == "done" and _job["sheet"]:
+        image_window.show_image(_job["sheet"], SHEET_IMAGE)     # pops up by itself
     return None                         # stop the timer
+
+
+# === can a job start? (shared by the render and the contact sheet button) ===
+def _can_start(context) -> bool:
+    """No job running, the project file is saved and knows its article number."""
+    return (_job["process"] is None and bpy.data.filepath != ""
+            and project.read_info(context.scene) is not None)
+
+
+# === start a job in a second Blender and watch it with the timer ===
+def _start_job(context, fields: dict, sheet: str | None = None) -> None:
+    """Save the project, write the job file (article, revision, log + `fields`) and
+    start the second Blender. `sheet`: path of the contact sheet, if this job makes 
+    one."""
+    cfg = config.get()
+    info = project.read_info(context.scene)
+    bpy.ops.wm.save_mainfile()          # the second Blender reads the file from disk
+    folder = Path(bpy.data.filepath).parent
+    log_path = folder / cfg["render"]["log_file"]
+    log_path.unlink(missing_ok=True)    # an old log would look like "done" at once
+    data = {"article": info["article"], "revision": info["revision"],
+            "log": str(log_path), **fields}
+    _job.update(process=job.start(bpy.data.filepath, data,
+                                  str(folder / cfg["render"]["job_file"])),
+                log=str(log_path), progress=job.Progress("starting", 0, 0, ""),
+                cancelled=False, sheet=sheet)
+    bpy.app.timers.register(_poll_job, first_interval=1.0, persistent=True) 
 
 
 # === rendering: start the render job in a second Blender ===
@@ -136,23 +182,11 @@ class DISRENDER_OT_render(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return (_job["process"] is None and bpy.data.filepath != ""
-                and project.read_info(context.scene) is not None)
+        return _can_start(context)
 
     def execute(self, context):
-        cfg = config.get()
-        info = project.read_info(context.scene)
-        bpy.ops.wm.save_mainfile()      # the second Blender reads the file from disk
-        folder = Path(bpy.data.filepath).parent
-        log_path = folder / cfg["render"]["log_file"]
-        log_path.unlink(missing_ok=True)    # an old log would look like "done" at once
-        data = {"article": info["article"], "revision": info["revision"], 
-                "out_dir": str(folder / cfg["folders"]["output"]), "log": str(log_path)}
-        _job.update(process=job.start(bpy.data.filepath, data, 
-                                      str(folder / cfg["render"]["job_file"])), 
-                    log=str(log_path), progress=job.Progress("starting", 0, 0, ""),
-                    cancelled=False)
-        bpy.app.timers.register(_poll_job, first_interval=1.0, persistent=True)
+        output = Path(bpy.data.filepath).parent / config.get()["folders"]["output"]
+        _start_job(context, {"out_dir": str(output)})
         self.report({"INFO"}, "Rendern gestartet")
         return {"FINISHED"}
 
@@ -174,7 +208,50 @@ class DISRENDER_OT_cancel_render(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# === contact sheet: all cameras small with one background, shown as one image ===
+class DISRENDER_OT_contact_sheet(bpy.types.Operator):
+    """Alle Kameras klein mit grauem Hintergrund rendern und als einen Kontaktabzug 
+    zeigen."""
+    bl_idname = "dis_render.contact_sheet"
+    bl_label = "Kontaktabzug"
+
+    @classmethod
+    def poll(cls, context):
+        return _can_start(context)
+
+
+    def execute(self, context):
+        r = config.get()["render"]
+        sheet = str(contact_sheet_file(context.scene))
+        _start_job(context, {"contact_sheet": sheet, "background": r["preview_background"],
+                             "resolution_percent": r["preview_resolution_percent"],
+                             "samples": r["preview_samples"], "persistent_data": True},
+                    sheet=sheet)
+        self.report({"INFO"}, "Kontaktabzug gestartet")
+        return {"FINISHED"}
+
+
+# === show the last contact sheet again (e.g. after closing its window) ===
+class DISRENDER_OT_show_contact_sheet(bpy.types.Operator):
+    """Den letzten Kontaktabzug des Projekts in einem eigenen Fenster zeigen."""
+    bl_idname = "dis_render.show_contact_sheet"
+    bl_label = "Kontaktabzug zeigen"
+
+    @classmethod
+    def poll(cls, context):
+        path = contact_sheet_file(context.scene)
+        return path is not None and path.is_file()
+
+
+    def execute(self, context):
+        if not image_window.show_image(str(contact_sheet_file(context.scene)), SHEET_IMAGE):
+            self.report({"ERROR"}, "Kein Fenster für den Kontaktabzug gefunden")
+            return {"CANCELLED"}
+        return {"FINISHED"}
+
+
 _classes = (DISRENDER_OT_new_project, DISRENDER_OT_turn_product, DISRENDER_OT_render,
+            DISRENDER_OT_contact_sheet, DISRENDER_OT_show_contact_sheet, 
             DISRENDER_OT_cancel_render)
 
 

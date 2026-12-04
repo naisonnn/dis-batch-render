@@ -7,12 +7,27 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import traceback
 from dataclasses import dataclass
 
 import bpy
 
-from . import config, render
+from . import config, contact_sheet, render
+
+
+# === contact sheet: render into a temporary folder, then one labelled image ===
+def _contact_sheet(scene: bpy.types.Scene, cfg: dict, job: dict, log) -> list[str]:
+    """Render every enabled camera with the job's background into a temporary folder
+    and compose the images into job["contact_sheet"]. Returns the rendered paths
+    (already deleted again)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        written = render.render_all(scene, cfg, tmp, job["article"], 
+                                    job["revision"], log=log)
+        labels = [c["suffix"] for c in cfg["cameras"] if c["enabled"]]
+        contact_sheet.compose(list(zip(labels, written)), job["contact_sheet"])
+    log(f"sheet: {job['contact_sheet']}")
+    return written
 
 
 # === run the job: called inside the background Blender process ===
@@ -36,10 +51,21 @@ def main(argv: list[str] | None = None) -> None:
                 scene.render.resolution_percentage = job["resolution_percent"]
             if "samples" in job:
                 scene.cycles.samples = job["samples"]
-            written = render.render_all(
-                scene, cfg, job["out_dir"], job["article"], job["revision"], 
-                overwrite=job.get("overwrite", cfg["render"]["overwrite_existing"]),
-                log=log)
+            if "background" in job:         # only this one, e.g. Grey (contact sheet)
+                cfg["backgrounds"] = [b for b in cfg["backgrounds"]
+                                      if b["name"] == job["background"]]
+                if not cfg["backgrounds"]:
+                    raise ValueError(f"Unknown background {job['background']!r}")
+            # keep the scene in the renderer between images: much faster previews
+            scene.render.use_persistent_data = job.get("persistent_data", False)
+            if "contact_sheet" in job:
+                written = _contact_sheet(scene, cfg, job, log)
+            else:
+                written = render.render_all(
+                    scene, cfg, job["out_dir"], job["article"], job["revision"],
+                    overwrite=job.get("overwrite", cfg["render"]["overwrite_existing"]),
+                    log=log
+                )
             log(f"done: {len(written)} images")
         except Exception:
             log("error: " + traceback.format_exc())
