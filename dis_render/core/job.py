@@ -4,9 +4,11 @@ inside that process and reports progress line by line in a log file."""
 
 # === imports ===
 import json
+import re
 import subprocess
 import sys
 import traceback
+from dataclasses import dataclass
 
 import bpy
 
@@ -58,3 +60,34 @@ def start(blend: str, job: dict, job_path: str) -> subprocess.Popen:
          "--python-expr", expr, "--", job_path],
          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,      # progress -> log file
          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # no console window (Windows)
+
+
+# === progress of a render job, read from its log file (for the panel) ===
+@dataclass
+class Progress:
+    state: str          # "starting", "running", "done" or "error"
+    done: int           # images finished (or skipped) so far
+    total: int          # images in this job; 0 until the first image is through
+    message: str        # last log line, or the error itself
+
+
+_STEP = re.compile(r"\[(\d+)/(\d+)\] ")
+
+
+def read_progress(log_path) -> Progress:
+    try:
+        with open(log_path, encoding="utf-8") as f:
+            lines = [line.rstrip() for line in f if line.strip()]
+    except FileNotFoundError:
+        return Progress("starting", 0, 0, "")
+    done = total = 0
+    for line in lines:
+        match = _STEP.match(line)
+        if match:
+            done, total = int(match.group(1)), int(match.group(2))
+    if any(line.startswith("error:") for line in lines):
+        return Progress("error", done, total, lines[-1])
+    if lines and lines[-1].startswith("done:"):
+        return Progress("done", done, total, lines[-1])
+    return Progress("running" if lines else "starting", done, total, 
+                    lines[-1] if lines else "")

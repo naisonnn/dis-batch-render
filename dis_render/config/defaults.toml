@@ -9,8 +9,8 @@
 marketing_root = "D:/Marketing"
 template = "assets/STUDIO_DIS.blend"
 material_library = "assets/DIS_Materialbibliothek.blend"
-catalog = ""            # "Checklist Product Catalog.xlsx" – set per machine
-blender = ""            # empty = the running Blender (bpy.app.binary_path); for external batch runs
+catalog = ""                        # "Checklist Product Catalog.xlsx" – set per machine
+blender = ""                        # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
 article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
@@ -22,17 +22,18 @@ blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
 
 [folders]
-output = "Medien-Output"   # finished images
-objects = "Objekt-Files"   # STEP, PDF
-sequences = "Render"       # image sequences for turntables (v0.3)
+output = "Medien-Output"            # finished images
+objects = "Objekt-Files"            # STEP, PDF
+sequences = "Render"                # image sequences for turntables (v0.3)
 
 [template]
-product_collection = "OBJEKT"        # light linking: object lights only illuminate this collection
+product_collection = "OBJEKT"       # light linking: object lights only illuminate this collection
 placeholder_objects = ["Test Monkey"]
-cyclorama = "Cylorama"               # sic
+cyclorama = "Cylorama"              # sic
 background_modifier = "GeometryNodes"
-background_socket = "Socket_2"       # Blender 5.2: mod.properties.inputs.Socket_2.value
-camera_target = "Target Cameras"     # never moved – framing only via zoom and shift
+background_socket = "Socket_2"      # Blender 5.2: mod.properties.inputs.Socket_2.value
+camera_target = "Target Cameras"    # never moved – framing only via zoom and shift
+background_spot_target = "Target Background Spot"   # moved for cameras with spot_follows
 
 # Order = order in contact sheet and render queue.
 # top_view: framed centred instead of the 9 % bottom rule.
@@ -45,11 +46,13 @@ enabled = true
 object = "Frontansicht links"
 suffix = "Front_Left"
 enabled = true
+spot_follows = true
 
 [[cameras]]
 object = "Frontansicht rechts"
 suffix = "Front_Right"
 enabled = true
+spot_follows = true
 
 [[cameras]]
 object = "Hauptkamera"
@@ -87,6 +90,7 @@ enabled = false   # does not fully cover the cyclorama
 name = "Grey"
 index = 0
 post_exposure = 1.70                # EV on the finished image (replaces the Photoshop step, DESIGN.md §10)
+highlight_knee = 0.62               # above this (sRGB) highlights roll off towards white instead of clipping
 
 [[backgrounds]]
 name = "Bright"
@@ -96,6 +100,7 @@ index = 2
 name = "Blue"
 index = 3
 post_exposure = 1.65
+highlight_knee = 0.62
 
 [[backgrounds]]
 name = "Transparent"
@@ -110,7 +115,7 @@ height_max = 0.80                   # … up to this for slim, tall ones
 slenderness_low = 1.5               # height/width in the front view at or below → height_min
 slenderness_high = 3.0              # at or above → height_max, linear in between
 width_max = 0.60                    # never wider than this fraction of the image width
-top_view_width_max = 0.60           # to calibrate with Nathan
+top_view_width_max = 0.60
 top_view_height_max = 0.80
 reference_camera = "Frontansicht"   # slenderness and top-view scale are measured in this view
 top_view_scale = 1.0                # top view width relative to the reference view (922-00003 had ≈ 1.3)
@@ -119,8 +124,7 @@ top_view_scale = 1.0                # top view width relative to the reference v
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)
 module = "bl_ext.blender_org.step_importer"
 operator = "import_scene.step"
-up_axis = "Z"                       # NOT the importer default "Y": Z reproduces Nathan's 931 project
-                                    # exactly (tools/detect_up_axis.py); 922 is symmetric about its thin axis
+up_axis = "Z"                       # NOT the importer default "Y"
 rotation_deg = "90"                 # enum string "-90"/"0"/"90"/"180"; matches both example projects (DESIGN §15)
 scale = 1.0
 sharp_edge_angle = 30.0             # degrees: edges steeper than this stay sharp ("Shade Smooth by Angle")
@@ -201,3 +205,5 @@ denoiser_order = ["OPTIX", "OPENIMAGEDENOISE"]
 preview_resolution_percent = 20     # contact sheet; to tune
 preview_samples = 32                # contact sheet; to tune
 overwrite_existing = true           # re-rendering replaces existing images
+log_file = "render.log"             # progress of the render job, in the project folder
+job_file = "render_job.json"        # job description for the second Blender, in the project folder

@@ -12,6 +12,8 @@ import bpy
 
 from . import config
 
+INFO_KEY = "dis_render"     # custom property on the scene that holds the project's data
+
 
 # === delete the template's placeholder objects (e.g. "Test Monkey") ===
 def remove_placeholders(names: list[str]) -> list[str]:
@@ -41,6 +43,18 @@ def render_file_name(naming: dict, article: str, revision: str, background: str,
     background name and camera suffix."""
     return naming["render_file"].format(article=article, revision=revision, 
                                         background=background, camera=camera)
+
+
+# === article number, revision, short name stored in the project file ===
+def store_info(scene: bpy.types.Scene, article: str, revision: str, 
+               short_name: str) -> None:
+    scene[INFO_KEY] = {"article": article, "revision": revision, "short_name": short_name}
+
+
+def read_info(scene: bpy.types.Scene) -> dict | None:
+    """The stored project data, or None in a file that was not made by the tool."""
+    info = scene.get(INFO_KEY)
+    return info.to_dict() if info is not None else None
 
 
 # === check article number and revision against the configured patterns ===

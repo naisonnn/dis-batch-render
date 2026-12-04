@@ -105,8 +105,42 @@ class TestJobStart(unittest.TestCase):
         self.assertEqual(process.returncode, 0)
         self.assertEqual(len(os.listdir(data["out_dir"])), N_IMAGES)
         self.assertEqual(read_log(data)[-1], f"done: {N_IMAGES} images")
+        p = job.read_progress(data["log"])
+        self.assertEqual((p.state, p.done, p.total), ("done", N_IMAGES, N_IMAGES))
 
     def test_failure_gives_exit_code_1(self):
         process, data = self.start(article=None, revision=None, out_dir=None)
         self.assertEqual(process.returncode, 1)
         self.assertTrue(any(l.startswith("error: ") for l in read_log(data)))
+
+
+class TestReadProgress(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.log = os.path.join(self.tmp.name, "render.log")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def progress(self, text):
+        with open(self.log, "w", encoding="utf-8") as f:
+            f.write(text)
+        p = job.read_progress(self.log)
+        return p.state, p.done, p.total, p.message
+
+    def test_no_log_yet(self):
+        p = job.read_progress(self.log)
+        self.assertEqual((p.state, p.done, p.total), ("starting", 0, 0))
+
+    def test_phases(self):
+        self.assertEqual(self.progress("file: x\ndevice: OPTIX\nTransparent: exposure +3.17 EV\n"),
+                         ("running", 0, 0, "Transparent: exposure +3.17 EV"))
+        self.assertEqual(self.progress("file: x\n[1/32] a.png\n[2/32] exists, skipped: b.png\n")[:3],
+                         ("running", 2, 32))
+        self.assertEqual(self.progress("[31/32] y.png\n[32/32] z.png\ndone: 32 images\n"),
+                         ("done", 32, 32, "done: 32 images"))
+
+    def test_error_message_is_the_exception(self):
+        state, done, total, message = self.progress(
+            "[3/32] c.png\nerror: Traceback (most recent call last):\n  File \"x\", line 1\nKeyError: 'revision'\n\n")
+        self.assertEqual((state, done, total, message), ("error", 3, 32, "KeyError: 'revision'"))

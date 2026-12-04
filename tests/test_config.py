@@ -23,6 +23,11 @@ class TestDefaults(unittest.TestCase):
         )
         self.assertEqual([c["suffix"] for c in cams if c.get("top_view")], ["Top"])
 
+    def test_spot_follows_only_the_side_shifted_front_cameras(self):
+        """Nathan, 04.12.2026: only for these two he moved the background spot (DESIGN §10)."""
+        self.assertEqual([c["suffix"] for c in self.cfg["cameras"] if c.get("spot_follows")],
+                         ["Front_Left", "Front_Right"])
+
     def test_backgrounds(self):
         bgs = self.cfg["backgrounds"]
         # a list, not a dict: every [[backgrounds]] block adds an entry, duplicates must show up
@@ -36,6 +41,16 @@ class TestDefaults(unittest.TestCase):
         self.assertAlmostEqual(by_name["Blue"]["post_exposure"], 1.65)
         self.assertNotIn("post_exposure", by_name["Bright"])
         self.assertAlmostEqual(by_name["Transparent"]["auto_exposure"], 0.54)
+
+    def test_highlight_knee(self):
+        """Highlights roll off like in Photoshop instead of clipping (DESIGN §10, 04.12.2026)."""
+        by_name = {b["name"]: b for b in self.cfg["backgrounds"]}
+        self.assertAlmostEqual(by_name["Grey"]["highlight_knee"], 0.62)
+        self.assertAlmostEqual(by_name["Blue"]["highlight_knee"], 0.62)
+        for b in self.cfg["backgrounds"]:                    # a knee only makes sense with post exposure
+            if "highlight_knee" in b:
+                self.assertIn("post_exposure", b, b["name"])
+                self.assertTrue(0.0 < b["highlight_knee"] <= 1.0, b["name"])
 
     def test_overwrite_existing_by_default(self):
         """Nathan, 27.11.2026: re-rendering replaces existing images unless told otherwise."""
@@ -105,7 +120,8 @@ class TestTemplateMatchesConfig(unittest.TestCase):
             objects = set(data_from.objects)
             collections = set(data_from.collections)
         t = cfg["template"]
-        for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"]]:
+        for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"],
+                                                             t["background_spot_target"]]:
             self.assertIn(name, objects)
         self.assertIn(t["product_collection"], collections)
 

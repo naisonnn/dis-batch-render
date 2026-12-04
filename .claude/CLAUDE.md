@@ -8,13 +8,14 @@ Auftraggeber/Nutzer: Nathan Richter (Marketing). Muss auch für Kollegen **ohne 
 
 ## Status (20.11.2026)
 - Anforderungen geklärt, Vorlage und zwei Beispielprojekte analysiert, Regeln abgeleitet.
-- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (144 Tests grün, Laufzeit ~1¼ min – rendern winzige Bilder, starten einen zweiten Blender).
+- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (166 Tests, Laufzeit ~1¾ min – rendern winzige Bilder, starten einen zweiten Blender).
 - Stand 04.12.2026: `core/pipeline.py` (`prepare_product`, `reframe`, `product_root`, `turn_product`); Panel mit „Neues Projekt …“ (Dialog, in Blender mit Oberfläche erprobt) und Dreh-Knöpfen. Importer setzt scharfe Kanten ab 30° (`importer.sharp_edge_angle`; sonst verbeulte Flächen, DESIGN §15). Nathans Blender lädt `dis_render` per Junction direkt aus dem Repo (`…\extensions\user_default\dis_render` → `D:\Marketing\dis-batch-render\dis_render`); nach Code-Änderungen Blender neu starten.
 - Stand 27.11.2026: `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
 - `core/materials.py` fertig (Regeln aus `[[materials.rules]]`, `propose`/`apply`, identisch mit Prototyp).
 - Materialbibliothek: Entscheidung **A** (Look 1:1). `tools/build_material_library.py` baut sie (388 KiB, keine Texturen, Render-Vergleich identisch); liegt in `dis_render/assets/DIS_Materialbibliothek.blend` (wird mit ausgeliefert); `materials.load_library` + `config.package_path` fertig (79 Tests grün).
 - **Nachbelichtung** (ersetzt Nathans Photoshop-Schritt, DESIGN §10) → muss in den Render-Job:
   Grey +1,70 EV / Blue +1,65 EV als lineare Verstärkung auf das fertige Bild (gemessen, exakt), Bright 0;
+  Lichter darüber **weich abrunden statt hart abschneiden** (`highlight_knee = 0,62`, wie Photoshop; sonst brennt z. B. die Oberseite in Front_Top aus; 04.12.2026);
   Transparent (bisher nach Augenmaß) **automatisch**: Blender-Belichtung vor AgX so, dass die mittlere Produkthelligkeit (sRGB) ≈ 0,54 erreicht (Nathan, 27.11.2026).
 - STEP Importer untersucht → `docs/DESIGN.md` §15.
 - Privates GitHub-Repo `origin` (naisonnn/dis-batch-render). **`main` ist geschützt – Änderungen nur per PR.** Gearbeitet wird auf **`dev`**.
@@ -64,6 +65,7 @@ Schnelle Tests ohne GUI auch möglich mit `pip install bpy==5.2.3` in einem Pyth
 - Cyclorama-Objekt heißt **`Cylorama`** (sic). Boden bei Z = −0,3125 (dynamisch aus Mesh lesen).
 - Hintergrund: Geometry-Nodes-Modifier `GeometryNodes`, Eingang `Socket_2`. **Blender 5.2: `mod.properties.inputs.Socket_2.value`** (nicht `mod["Socket_2"]`).
   Index → Name: **0 Grey · 2 Bright · 3 Blue · 4 Transparent** (1 ungenutzt). Film Transparent ist immer an.
+- Hintergrund-Spot zielt per Track-To auf das Empty **`Target Background Spot`** (0; 4,75; 0). Für Frontansicht links/rechts (`spot_follows`) X = **±2,2531** (Sichtlinie Kamera → `Target Cameras` bis y = 4,75), sonst Wert aus der Datei; `render_all` setzt ihn pro Bild und stellt ihn zurück (Nathan, 04.12.2026).
 - Kameras (außer Draufsicht) zielen per Track-To auf `Target Cameras`. Rahmung **nur über Zoom (lens/ortho_scale) und shift_x/shift_y** – Positionen, Constraints, Zielpunkt nicht ändern.
 - Compositor über `scene.compositing_node_group`; `use_nodes` ist deprecated.
 
@@ -113,7 +115,7 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 5. ~~Materialbibliothek bauen (nach Nathans Entscheidung A/B).~~ (27.11.2026, Entscheidung A, `dis_render/assets/`)
 6. Render-Job (DESIGN §10): `core/render.py` mit GPU-Setup, Hintergrund, Nachbelichtung (`post_expose`, `auto_exposure` einmal pro Produkt an der Frontansicht), `render_view`, `render_all` und `project.render_file_name` fertig (27.11.2026). Vorhandene Bilder werden **standardmäßig überschrieben** (Nathan, 27.11.2026). Hintergrundprozess `core/job.py` (`start` → zweiter `blender -b`, `main` → Log-Datei mit `[i/n]`-Zeilen) fertig (27.11.2026).
 7. `project.py`: Projekt anlegen nach D17 (Vorlage laden → sofort als `<Artikelnummer>_<Revision>.blend` speichern → Platzhalter löschen, Import …), Ordner/Namen, Katalog. **Bestehende Projektdatei standardmäßig geschützt** (`FileExistsError`, ersetzen nur mit `overwrite=True`; Nathan, 27.11.2026) – anders als Renderings.
-8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei). Fertig: „Neues Projekt …“, Dreh-Knöpfe. Offen: Rendern (Job starten, Fortschritt, Abbrechen; Artikelnummer/Revision in der Projektdatei ablegen), Kontaktabzug, Materialien prüfen (unsichere Teile), Meldungen aus `core` auf Deutsch.
+8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei). Fertig: „Neues Projekt …“ (legt Artikelnummer/Revision/Kurzname als Szenen-Property `dis_render` ab, `project.store_info`), Dreh-Knöpfe, „Alle Bilder rendern“ (zweiter Blender, Timer liest `[i/n]` aus `render.log` im Projektordner, Fortschrittsbalken, Abbrechen, „Ordner öffnen“). Offen: Kontaktabzug, Materialien prüfen (unsichere Teile), Meldungen aus `core` auf Deutsch.
 
 ## Nicht ins Repo
 STEP/PDF/glTF, Renderings, Bildsequenzen, Poliigon-Texturen, `.blend1`, Katalog-Excel (siehe `.gitignore`).

@@ -1,9 +1,11 @@
 """Operators of the assistant (UI texts in German)."""
 
 # === imports ===
+from pathlib import Path
+
 import bpy
 
-from ..core import config, pipeline, project
+from ..core import config, job, pipeline, project
 
 
 # === new project: template -> project file -> import -> framing -> materials ===
@@ -48,6 +50,8 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
             step = project.create_project(cfg, paths, bpy.path.abspath(self.step_file),
                                           overwrite=self.overwrite)
             result = pipeline.prepare_product(cfg, step)
+            project.store_info(bpy.context.scene, article, revision, 
+                               self.short_name.strip())
             bpy.ops.wm.save_mainfile()
         except FileExistsError:
             self.report({"ERROR"}, "Das Projekt gibt es schon. Zum Ersetzen "
@@ -93,7 +97,85 @@ class DISRENDER_OT_turn_product(bpy.types.Operator):
         return {"FINISHED"}
 
 
-_classes = (DISRENDER_OT_new_project, DISRENDER_OT_turn_product)
+# === the running render job (one at a time) and the timer that watches it ===
+_job = {"process": None, "log": None, "progress": None, "cancelled": False}
+
+
+def render_state():
+    """(is a job running?, last Progress or None) - for the panel."""
+    return _job["process"] is not None, _job["progress"]
+
+
+def _poll_job():
+    """Timer: read the log, redraw the 3D views; stop once the second Blender has 
+    ended."""
+    _job["progress"] = job.read_progress(_job["log"])
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+    process = _job["process"]
+    if process.poll() is None:
+        return 1.0                      # still running: call again in 1s
+    p = _job["progress"]
+    if _job["cancelled"]:
+        _job["progress"] = job.Progress("cancelled", p.done, p.total, "Abgebrochen")
+    elif process.returncode != 0 and p.state != "error":
+        _job["progress"] = job.Progress("error", p.done, p.total, 
+        f"Exit code {process.returncode}")
+    _job["process"] = None
+    return None                         # stop the timer
+
+
+# === rendering: start the render job in a second Blender ===
+class DISRENDER_OT_render(bpy.types.Operator):
+    """Alle Bilder des Projekts in einer zweiten Blender-Instanz im Hintergrund 
+    rendern"""
+    bl_idname = "dis_render.render"
+    bl_label = "Rendern"
+
+    @classmethod
+    def poll(cls, context):
+        return (_job["process"] is None and bpy.data.filepath != ""
+                and project.read_info(context.scene) is not None)
+
+    def execute(self, context):
+        cfg = config.get()
+        info = project.read_info(context.scene)
+        bpy.ops.wm.save_mainfile()      # the second Blender reads the file from disk
+        folder = Path(bpy.data.filepath).parent
+        log_path = folder / cfg["render"]["log_file"]
+        log_path.unlink(missing_ok=True)    # an old log would look like "done" at once
+        data = {"article": info["article"], "revision": info["revision"], 
+                "out_dir": str(folder / cfg["folders"]["output"]), "log": str(log_path)}
+        _job.update(process=job.start(bpy.data.filepath, data, 
+                                      str(folder / cfg["render"]["job_file"])), 
+                    log=str(log_path), progress=job.Progress("starting", 0, 0, ""),
+                    cancelled=False)
+        bpy.app.timers.register(_poll_job, first_interval=1.0, persistent=True)
+        self.report({"INFO"}, "Rendern gestartet")
+        return {"FINISHED"}
+
+
+# === cancel: stop the running render job ===
+class DISRENDER_OT_cancel_render(bpy.types.Operator):
+    """Laufendes Rendern abbrechen (fertige Bilder bleiben erhalten)"""
+    bl_idname = "dis_render.cancel_render"
+    bl_label = "Abbrechen"
+
+    @classmethod
+    def poll(cls, context):
+        return _job["process"] is not None
+
+
+    def execute(self, context):
+        _job["cancelled"] = True
+        _job["process"].terminate()
+        return {"FINISHED"}
+
+
+_classes = (DISRENDER_OT_new_project, DISRENDER_OT_turn_product, DISRENDER_OT_render,
+            DISRENDER_OT_cancel_render)
 
 
 def register():
@@ -102,5 +184,7 @@ def register():
 
 
 def unregister():
+    if bpy.app.timers.is_registered(_poll_job):
+        bpy.app.timers.unregister(_poll_job)
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

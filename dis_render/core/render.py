@@ -48,20 +48,42 @@ def set_background(template: dict, backgrounds: list, name: str) -> None:
     getattr(mod.properties.inputs, template["background_socket"]).value = index
 
 
+# === background spot: X at which it lies straight behind the product for a camera ===
+def background_spot_x(camera: bpy.types.Object, camera_target: bpy.types.Object, 
+                      spot_target: bpy.types.Object) -> float:
+    """Extend the line of sight camera -> camera target up to the spot target's Y and
+    return the X there."""
+    c = camera.matrix_world.translation
+    t = camera_target.matrix_world.translation
+    s = (spot_target.location.y - c.y) / (t.y - c.y)    # how far along the line of sight
+    return c.x + s * (t.x - c.x)
+
+
 # === sRGB transfer curve: stored image values <-> linear light ===
 def _srgb_to_linear(c: np.ndarray) -> np.ndarray:
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
 def _linear_to_srgb(c: np.ndarray) -> np.ndarray:
-    c = np.clip(c, 0.0, 1.0)
+    c = np.maximum(c, 0.0)          # no upper limit: _soft_clip needs values above 1
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
 
 
+# === highlight shoulder: roll values above the knee off towards white instead of clipping ===
+def _soft_clip(g: np.ndarray, knee: float) -> np.ndarray:
+    """Values <= knee stay unchanged, values above approach 1 smoothly (like Photoshop's
+    exposure step, measured knee 0.62, DESIGN §10). knee >= 1 means hard clipping."""
+    if knee >= 1.0:
+        return np.minimum(g, 1.0)
+    span = 1.0 - knee
+    return np.where(g <= knee, g, knee + span * (1.0 - np.exp(-(g - knee) / span)))
+
+
 # === post exposure: brighten a finished render ===
-def post_expose(src: str, dst: str, ev: float) -> None:
-    """Read a 16-bit PNG render, multiply its linear light by 2**ev, write an 8-bit PNG
-    (measured: Grey +1.70, Blue +1.65 reproduce the delivered images, DESIGN §10)."""
+def post_expose(src: str, dst: str, ev: float, knee: float = 1.0) -> None:
+    """Read a 16-bit PNG render, multiply its linear light by 2**ev, roll highlights off
+    above `knee` (1.0 = hard clip) and write an 8-bit PNG (measured: Grey +1.70, 
+    Blue +1.65 reproduce the delivered images, DESIGN §10)."""
     image = bpy.data.images.load(src, check_existing=False)
     image.colorspace_settings.name = "Non-Color"    # stored values as they are, no conversion
     w, h = image.size
@@ -69,7 +91,8 @@ def post_expose(src: str, dst: str, ev: float) -> None:
     image.pixels.foreach_get(px)
     bpy.data.images.remove(image)                   # remove from memory -> efficient
     px = px.reshape(-1, 4)                          # one row per pixel: R, G, B, A
-    px[:, :3] = _linear_to_srgb(_srgb_to_linear(px[:, :3]) * 2.0 ** ev) # alpha untouched
+    rgb = _linear_to_srgb(_srgb_to_linear(px[:, :3]) * 2.0 ** ev)
+    px[:, :3] = _soft_clip(rgb, knee)               # alpha untouched
     out = bpy.data.images.new("post_exposure", w, h, alpha=True)
     out.pixels.foreach_set(px.ravel())
     out.filepath_raw = dst
@@ -148,7 +171,7 @@ def render_view(scene: bpy.types.Scene, camera: bpy.types.Object, template: dict
         with tempfile.TemporaryDirectory() as tmp:
             raw = os.path.join(tmp, "raw.png")
             result.save_render(filepath=raw, scene=scene)
-            post_expose(raw, path, post)
+            post_expose(raw, path, post, background.get("highlight_knee", 1.0))
     else:
         result.save_render(filepath=path, scene=scene)
 
@@ -159,10 +182,14 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
     """Final PNGs for all enabled cameras x backgrounds into out_dir, named after
     cfg["naming"]. Existing files are overwritten unless `overwrite=False` (then
     skipped). Transparent's exposure is found once per product at the reference 
-    camera. Returns the paths written."""
+    camera. Cameras with `spot_follows` get the background spot moved straight
+    behind the product. Returns the paths written."""
     os.makedirs(out_dir, exist_ok=True)
     jobs = [(c, b) for c in cfg["cameras"] if c["enabled"] 
             for b in cfg["backgrounds"]]
+    spot = scene.objects[cfg["template"]["background_spot_target"]]
+    target = scene.objects[cfg["template"]["camera_target"]]
+    spot_x = spot.location.x        # position in the file, kept for all other cameras
     saved = (scene.camera, scene.view_settings.exposure)
     written = []
     try:
@@ -180,10 +207,14 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
             if os.path.exists(path) and not overwrite:
                 log(f"[{i}/{len(jobs)}] exists, skipped: {name}")
                 continue
-            render_view(scene, scene.objects[cam_cfg["object"]], cfg["template"],
-                        b, path, exposures.get(b["name"], 0.0))
+            camera = scene.objects[cam_cfg["object"]]
+            spot.location.x = (background_spot_x(camera, target, spot)
+                               if cam_cfg.get("spot_follows", False) else spot_x)
+            render_view(scene, camera, cfg["template"], b, path, 
+                        exposures.get(b["name"], 0.0))
             written.append(path)
             log(f"[{i}/{len(jobs)}] {name}")
     finally:
         scene.camera, scene.view_settings.exposure = saved
+        spot.location.x = spot_x
     return written

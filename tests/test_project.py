@@ -217,3 +217,20 @@ class TestCreateProject(unittest.TestCase):
     def test_template_never_written(self):
         project.create_project(CFG, self.paths, STEP_931)
         self.assertEqual(os.path.getmtime(TEMPLATE), self.template_mtime)
+
+
+class TestProjectInfo(unittest.TestCase):
+    def test_survives_save_and_reload(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.assertIsNone(project.read_info(bpy.context.scene))     # not made by the tool
+        project.store_info(bpy.context.scene, "931-S7-09-00026", "B-01", "FaradayCup_30mm")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "info.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.read_homefile(use_empty=True)
+            bpy.ops.wm.open_mainfile(filepath=path)
+            info = project.read_info(bpy.context.scene)
+            bpy.ops.wm.read_homefile(use_empty=True)
+        self.assertEqual(info, {"article": "931-S7-09-00026", "revision": "B-01",
+                                "short_name": "FaradayCup_30mm"})
+        self.assertIs(type(info), dict)

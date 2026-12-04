@@ -1,8 +1,18 @@
+"""N-panel "D.I.S Render" in the 3D viewport sidebar (key N): status of the STEP Importer,
+"Neues Projekt …", the turn buttons and the render section with progress bar, cancel and
+"Ordner öffnen". Only draws - the work is done by the operators in ui/operators.py
+(UI texts German)."""
+
+# === imports ===
+from pathlib import Path
+
 import bpy
 
 from ..core import config, importer
+from . import operators
 
 
+# === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
 class DISRENDER_PT_main(bpy.types.Panel):
     bl_label = "D.I.S Product Render Add-on"
     bl_idname = "DISRENDER_PT_main"
@@ -19,10 +29,12 @@ class DISRENDER_PT_main(bpy.types.Panel):
             layout.label(text="STEP Importer fehlt", icon="ERROR")
             layout.label(text="Bitte unter Erweiterungen installieren.")
 
+        # create new project button
         layout.separator()
         layout.operator("dis_render.new_project", text="Neues Projekt …", 
                         icon="FILE_NEW")
 
+        # turn product
         box = layout.box()
         box.label(text="Produkt drehen", icon="ORIENTATION_GIMBAL")
         for axis in ("X", "Y", "Z"):
@@ -31,6 +43,35 @@ class DISRENDER_PT_main(bpy.types.Panel):
                 op = row.operator("dis_render.turn_product", text=f"{axis} "
                                                              f"{degrees:+d}°")
                 op.axis, op.degrees = axis, degrees
+
+        # render button with progress bar and status messages
+        box = layout.box()
+        box.label(text="Rendern", icon="RENDER_STILL")
+        running, progress = operators.render_state()
+        if running:
+            if progress.total:
+                box.progress(factor=progress.done / progress.total, type="BAR",
+                             text=f"{progress.done} von {progress.total} Bildern")
+            else:
+                box.progress(factor=0.0, type="BAR", text="Vorbereitung …")
+            box.operator("dis_render.cancel_render", icon="CANCEL")
+            return
+        box.operator("dis_render.render", text="Alle Bilder rendern", 
+                     icon="RENDER_STILL")
+        if progress is None:
+            return
+        if progress.state == "done":
+            box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
+            if bpy.data.filepath:
+                output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]
+                op = box.operator("wm.path_open", text="Ordner öffnen", 
+                                  icon="FILE_FOLDER")
+                op.filepath = str(output)
+        elif progress.state == "cancelled":
+            box.label(text=f"Abgebrochen nach {progress.done} von {progress.total} "
+                      "Bildern", icon="CANCEL")
+        elif progress.state == "error":
+            box.label(text=f"Fehler: {progress.message}", icon="ERROR")
 
 
 _classes = (DISRENDER_PT_main,)

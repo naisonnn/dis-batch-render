@@ -1,12 +1,14 @@
 """Operators of the assistant, run like a script would (execute, no dialog)."""
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 import bpy
 
 import dis_render
+import dis_render.ui.operators
 from dis_render.core import config, pipeline, placement, project
 from fixtures import STEP_931, TEMPLATE
 
@@ -72,6 +74,8 @@ class TestNewProjectOperator(unittest.TestCase):
         bpy.ops.wm.read_homefile(use_empty=True)
         bpy.ops.wm.open_mainfile(filepath=str(self.blend))     # saved after preparing
         self.assertIn("931-S7-09-00026 - Faraday Cup, 30mm", bpy.data.objects)
+        self.assertEqual(project.read_info(bpy.context.scene),        # stored for the render job
+                         {"article": "931-S7-09-00026", "revision": "B-01", "short_name": "FaradayCup_30mm"})
 
     def test_existing_project_needs_the_checkbox(self):
         self.run_op()
@@ -125,3 +129,64 @@ class TestTurnOperator(unittest.TestCase):
         self.assertEqual(dims(), ([dy, dx, dz], bottom))
         bpy.ops.dis_render.turn_product(axis="Z", degrees=-90)
         self.assertEqual(dims(), ([dx, dy, dz], bottom))
+
+
+@unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")
+class TestRenderOperators(unittest.TestCase):
+    """Timers do not run in background Blender: the timer function is called by hand every second."""
+
+    def setUp(self):
+        dis_render.register()
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = config.load_config()
+        self.paths = project.project_paths(cfg, Path(self.tmp.name) / "931_Faraday_Cups",
+                                           "931-S7-09-00026", "B-01", "FaradayCup_30mm")
+        pipeline.prepare_product(cfg, project.create_project(cfg, self.paths, STEP_931))
+        project.store_info(bpy.context.scene, "931-S7-09-00026", "B-01", "FaradayCup_30mm")
+        scene = bpy.context.scene
+        scene.render.resolution_percentage, scene.cycles.samples = 2, 4      # tiny renders
+        bpy.ops.wm.save_mainfile()
+        self.state = dis_render.ui.operators._job
+        self.poll_job = dis_render.ui.operators._poll_job
+
+    def tearDown(self):
+        if self.state["process"] is not None:
+            self.state["process"].kill()
+            self.state["process"].wait()
+            self.state["process"] = None
+        if bpy.app.timers.is_registered(self.poll_job):
+            bpy.app.timers.unregister(self.poll_job)
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.tmp.cleanup()
+
+    def watch(self, timeout=300):
+        start = time.monotonic()
+        while self.poll_job() is not None:
+            self.assertLess(time.monotonic() - start, timeout)
+            time.sleep(1.0)
+        return self.state["progress"]
+
+    def test_only_in_a_saved_project(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.assertFalse(bpy.ops.dis_render.render.poll())
+        self.assertFalse(bpy.ops.dis_render.cancel_render.poll())
+
+    def test_render_all_images(self):
+        n = sum(c["enabled"] for c in config.get()["cameras"]) * len(config.get()["backgrounds"])
+        (self.paths.folder / config.get()["render"]["log_file"]).write_text("done: 99 images\n")  # old run
+        self.assertEqual(bpy.ops.dis_render.render(), {"FINISHED"})
+        self.assertFalse(bpy.ops.dis_render.render.poll())          # one job at a time
+        self.assertTrue(bpy.ops.dis_render.cancel_render.poll())
+        self.assertEqual(self.state["progress"].state, "starting")  # not "done" from the old log
+        p = self.watch()
+        self.assertEqual((p.state, p.done, p.total), ("done", n, n))
+        self.assertEqual(len(list(self.paths.output.iterdir())), n)
+        self.assertTrue(bpy.ops.dis_render.render.poll())           # can render again
+
+    def test_cancel(self):
+        bpy.ops.dis_render.render()
+        time.sleep(4)
+        self.assertEqual(bpy.ops.dis_render.cancel_render(), {"FINISHED"})
+        p = self.watch()
+        self.assertEqual((p.state, p.message), ("cancelled", "Abgebrochen"))

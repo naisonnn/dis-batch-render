@@ -2,6 +2,7 @@ import copy
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import bpy
 import numpy as np
@@ -66,9 +67,55 @@ def srgb_to_linear(c):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
-def linear_to_srgb(c):
-    c = np.clip(c, 0, 1)
+def linear_to_srgb(c, clip=True):
+    c = np.clip(c, 0, 1) if clip else np.maximum(c, 0)
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+
+
+def shoulder(g, knee):
+    """Reference model of the highlight roll-off (DESIGN §10), written out per value."""
+    out = np.array(g, dtype=np.float64)
+    if knee >= 1.0:
+        return np.minimum(out, 1.0)
+    above = out > knee
+    out[above] = knee + (1 - knee) * (1 - np.exp(-(out[above] - knee) / (1 - knee)))
+    return out
+
+
+def post_exposure_model(rgb, ev, knee):
+    return shoulder(linear_to_srgb(srgb_to_linear(rgb) * 2 ** ev, clip=False), knee)
+
+
+class TestSoftClip(unittest.TestCase):
+    KNEE = 0.62
+
+    def test_unchanged_up_to_the_knee(self):
+        g = np.linspace(0, self.KNEE, 50)
+        np.testing.assert_array_equal(render._soft_clip(g, self.KNEE), g)
+
+    def test_known_values(self):
+        g = np.array([0.8, 1.0, 1.33, 2.0])
+        np.testing.assert_allclose(render._soft_clip(g, self.KNEE), [0.763, 0.860, 0.941, 0.990], atol=1e-3)
+        np.testing.assert_allclose(render._soft_clip(g, self.KNEE), shoulder(g, self.KNEE), rtol=1e-12)
+
+    def test_rising_and_below_white(self):
+        y = render._soft_clip(np.linspace(0, 5, 500), self.KNEE)
+        self.assertTrue(np.all(np.diff(y) > 0))           # brighter stays brighter: no flat white areas
+        self.assertLess(y.max(), 1.0)
+
+    def test_no_kink_at_the_knee(self):
+        eps = 1e-6
+        slope = (render._soft_clip(np.array([self.KNEE + eps]), self.KNEE)[0] - self.KNEE) / eps
+        self.assertAlmostEqual(slope, 1.0, places=4)
+
+    def test_knee_one_is_hard_clipping(self):
+        g = np.array([0.0, 0.5, 0.99, 1.0, 1.5, 3.0])
+        np.testing.assert_array_equal(render._soft_clip(g, 1.0), np.minimum(g, 1.0))
+
+    def test_linear_to_srgb_keeps_values_above_white(self):
+        """The shoulder must see how far above 1 a value lies (1.33 and 3.0 are different greys)."""
+        self.assertGreater(render._linear_to_srgb(np.array([2.0]))[0], 1.0)
+        self.assertEqual(render._linear_to_srgb(np.array([-0.1]))[0], 0.0)
 
 
 def write_png(path, rgba, float_buffer):
@@ -135,6 +182,26 @@ class TestPostExpose(unittest.TestCase):
         out = read_png(self.dst)[0]
         np.testing.assert_allclose(out[..., 3], rgba[..., 3], atol=0.6 / 255)
         self.assertAlmostEqual(out[0, 0, 0], 1.0, delta=0.6 / 255)        # 0.9 × 8 → clipped white
+
+    def test_knee_matches_model_and_nothing_burns_out(self):
+        write_png(self.src, self.rgba, float_buffer=True)
+        render.post_expose(self.src, self.dst, 1.65, 0.62)
+        out, depth = read_png(self.dst)
+        self.assertEqual(depth, 8)
+        expected = post_exposure_model(self.rgba[..., :3], 1.65, 0.62)
+        np.testing.assert_allclose(out[..., :3], expected, atol=0.6 / 255)
+        self.assertLess(out[..., :3].max(), 254.5 / 255)                  # hard clip: 26 of 64 white
+
+    def test_knee_leaves_midtones_and_alpha_alone(self):
+        write_png(self.src, self.rgba, float_buffer=True)
+        render.post_expose(self.src, self.dst, 1.65)
+        hard = read_png(self.dst)[0]
+        render.post_expose(self.src, self.dst, 1.65, 0.62)
+        soft = read_png(self.dst)[0]
+        mid = linear_to_srgb(srgb_to_linear(self.rgba[..., :3]) * 2 ** 1.65) <= 0.6
+        self.assertTrue(mid.any())
+        np.testing.assert_allclose(soft[..., :3][mid], hard[..., :3][mid], atol=0.6 / 255)
+        np.testing.assert_allclose(soft[..., 3], self.rgba[..., 3], atol=0.6 / 255)
 
 
 def emission_plane_scene(linear_value):
@@ -226,11 +293,11 @@ class TestRenderView(unittest.TestCase):
 
     def test_post_exposure_applied(self):
         grey = self.backgrounds["Grey"]
-        plain = {k: v for k, v in grey.items() if k != "post_exposure"}
+        plain = {k: v for k, v in grey.items() if k not in ("post_exposure", "highlight_knee")}
         exposed, depth = self.render(grey, "exposed.png")
         raw, _ = self.render(plain, "raw.png")
         self.assertEqual(depth, 8)
-        expected = linear_to_srgb(srgb_to_linear(raw[..., :3]) * 2 ** grey["post_exposure"])
+        expected = post_exposure_model(raw[..., :3], grey["post_exposure"], grey.get("highlight_knee", 1.0))
         self.assertLess(np.abs(exposed[..., :3] - expected).mean(), 2 / 255)
         self.assertGreater(exposed[..., :3].mean(), raw[..., :3].mean() + 0.05)
 
@@ -307,3 +374,83 @@ class TestRenderAll(unittest.TestCase):
         self.assertEqual(len(written), 4)
         with open(path, "rb") as f:
             self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
+
+
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestBackgroundSpot(unittest.TestCase):
+    """The background spot stays centred behind the product for Front_Left/Right (Nathan,
+    04.12.2026: he set the empty's X to about ±2.25 m by hand, DESIGN §10)."""
+
+    LEFT, RIGHT = "Frontansicht links", "Frontansicht rechts"
+
+    def setUp(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        self.scene = bpy.context.scene
+        t = CFG["template"]
+        self.spot = self.scene.objects[t["background_spot_target"]]
+        self.target = self.scene.objects[t["camera_target"]]
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def spot_x(self, camera):
+        return render.background_spot_x(self.scene.objects[camera], self.target, self.spot)
+
+    def test_exact_values_in_the_template(self):
+        self.assertAlmostEqual(self.spot_x(self.LEFT), 2.2531, places=4)
+        self.assertAlmostEqual(self.spot_x(self.RIGHT), -2.2531, places=4)
+        for camera in ("Frontansicht", "Hauptkamera"):                   # on the axis anyway
+            self.assertAlmostEqual(self.spot_x(camera), 0.0, places=6)
+
+    def test_spot_lies_on_the_line_of_sight(self):
+        c = self.scene.objects[self.LEFT].matrix_world.translation
+        t = self.target.matrix_world.translation
+        s = np.array([self.spot_x(self.LEFT), self.spot.location.y])
+        d1, d2 = np.array([t.x - c.x, t.y - c.y]), s - np.array([c.x, c.y])
+        self.assertAlmostEqual(float(d1[0] * d2[1] - d1[1] * d2[0]), 0.0, places=9)  # collinear in plan view
+        self.assertGreater(float(np.dot(d1, d2)), 0.0)                   # behind the target, not in front of the camera
+
+    def cfg_with(self, *cameras):
+        cfg = copy.deepcopy(CFG)
+        for cam in cfg["cameras"]:
+            cam["enabled"] = cam["object"] in cameras
+        cfg["backgrounds"] = [b for b in cfg["backgrounds"] if b["name"] == "Bright"]  # no auto exposure
+        return cfg
+
+    def run_recording(self, cfg, fail_at=None):
+        """render_all with render_view replaced: records the spot location per camera, renders nothing."""
+        seen = {}
+
+        def fake_render_view(scene, camera, template, background, path, exposure=0.0):
+            seen[camera.name] = tuple(self.spot.location)
+            if camera.name == fail_at:
+                raise RuntimeError("render failed")
+
+        with mock.patch.object(render, "render_view", side_effect=fake_render_view):
+            render.render_all(self.scene, cfg, self.tmp.name, "931-S7-09-00026", "B-01", log=lambda m: None)
+        return seen
+
+    def test_render_all_moves_only_flagged_cameras(self):
+        self.spot.location.x = 0.3                     # not the template value: "kept" must mean the file's X
+        home = tuple(self.spot.location)
+        seen = self.run_recording(self.cfg_with("Frontansicht", self.LEFT, self.RIGHT, "Hauptkamera",
+                                                "ISO-Ansicht links", "Seitenkamera"))
+        self.assertEqual(len(seen), 6)
+        self.assertAlmostEqual(seen[self.LEFT][0], 2.2531, places=4)
+        self.assertAlmostEqual(seen[self.RIGHT][0], -2.2531, places=4)
+        for camera, location in seen.items():
+            self.assertEqual(location[1:], home[1:], camera)                 # Y and Z never touched
+            if camera not in (self.LEFT, self.RIGHT):
+                self.assertEqual(location, home, camera)                     # back after Front_Left/Right
+
+    def test_restored_when_a_flagged_camera_is_last(self):
+        home = tuple(self.spot.location)
+        self.run_recording(self.cfg_with("Frontansicht", self.RIGHT))
+        self.assertEqual(tuple(self.spot.location), home)
+
+    def test_restored_after_an_error(self):
+        home = tuple(self.spot.location)
+        with self.assertRaises(RuntimeError):
+            self.run_recording(self.cfg_with(self.LEFT, "Hauptkamera"), fail_at=self.LEFT)
+        self.assertEqual(tuple(self.spot.location), home)
