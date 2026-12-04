@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from ..core import config, importer
-from . import operators
+from . import material_check, operators
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -44,6 +44,9 @@ class DISRENDER_PT_main(bpy.types.Panel):
                                                              f"{degrees:+d}°")
                 op.axis, op.degrees = axis, degrees
 
+        # material check: parts to check, selected part
+        todo = material_check.draw(layout, context)
+
         # render button with progress bar and status messages
         box = layout.box()
         box.label(text="Rendern", icon="RENDER_STILL")
@@ -63,6 +66,8 @@ class DISRENDER_PT_main(bpy.types.Panel):
         row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
         box.operator("dis_render.render", text="Alle Bilder rendern", 
                      icon="RENDER_STILL")
+        if todo:
+            box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
         if progress is None:
             return
         if progress.state == "done" and sheet:

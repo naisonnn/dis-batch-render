@@ -7,7 +7,7 @@ import bpy
 # === an Image Editor that already shows the image (in any window) ===
 def _find_editor(image: bpy.types.Image) -> bpy.types.Area | None:
     for window in bpy.context.window_manager.windows:
-        for area in window.screen.area:
+        for area in window.screen.areas:
             if area.type == "IMAGE_EDITOR" and area.spaces.active.image == image:
                 return area
     return None
@@ -17,7 +17,7 @@ def _find_editor(image: bpy.types.Image) -> bpy.types.Area | None:
 def _new_window() -> tuple[bpy.types.Window, bpy.types.Area] | tuple[None, None]:
     wm = bpy.context.window_manager
     for window in wm.windows:
-        for area in window.screen.area:
+        for area in window.screen.areas:
             if area.type != "VIEW_3D":
                 continue
             region = next(r for r in area.regions if r.type == "WINDOW")

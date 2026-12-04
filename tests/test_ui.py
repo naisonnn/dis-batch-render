@@ -51,6 +51,15 @@ class TestImageWindow(unittest.TestCase):
             area.type = old_type
             bpy.data.images.remove(image)
 
+    def test_new_window_needs_a_user_interface(self):
+        """Walks the areas to the 3D view, but background Blender cannot open a window."""
+        from dis_render.ui import image_window
+        wm = bpy.context.window_manager
+        n = len(wm.windows)
+        self.assertIn("VIEW_3D", [a.type for w in wm.windows for a in w.screen.areas])
+        self.assertEqual(image_window._new_window(), (None, None))
+        self.assertEqual(len(wm.windows), n)
+
 
 class TestPanelTexts(unittest.TestCase):
     """draw() with a recording stand-in for the layout: which texts the panel shows."""
@@ -85,6 +94,130 @@ class TestPanelTexts(unittest.TestCase):
         self.assertIn("Kontaktabzug fertig", texts)
         self.assertNotIn("Ordner öffnen", texts)
         self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+
+LIBRARY = config.package_path(config.load_config()["paths"]["material_library"])
+
+
+@unittest.skipUnless(LIBRARY.is_file(), f"material library not found: {LIBRARY}")
+class TestMaterialCheck(unittest.TestCase):
+    """Box "Materialien" and its operators, on hand-made parts in the product collection
+    (Nathan, 04.12.2026: check list + selected part, local view, render hint)."""
+    WHITE = (0.973, 0.965, 1.0)
+
+    def setUp(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        dis_render.register()
+        from dis_render.core import materials
+        from dis_render.ui import material_check
+        self.materials, self.mc = materials, material_check
+        cfg = config.get()
+        self.collection = bpy.data.collections.new(cfg["template"]["product_collection"])
+        bpy.context.scene.collection.children.link(self.collection)
+        self.bushes = [self.part("Split Bush top M2", [self.WHITE]) for _ in range(2)]
+        self.magnet = self.part("Magnet NE1000", [])
+        self.screw = self.part("ISO 4762 - M4 x 20", [(0.5, 0.5, 0.5)])
+        library = materials.load_library(LIBRARY, cfg["materials"]["presets"])
+        props = materials.propose(self.collection.all_objects,
+                                  materials.load_rules(cfg["materials"]),
+                                  cfg["materials"]["fallback"])
+        materials.apply(props, library)
+
+    def tearDown(self):
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+
+    def part(self, name, colors):
+        mesh = bpy.data.meshes.new(name)
+        for i, rgb in enumerate(colors):
+            mat = bpy.data.materials.new(f"{name}_{i}")
+            node = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+            node.inputs["Base Color"].default_value = (*rgb, 1.0)
+            mesh.materials.append(mat)
+        obj = bpy.data.objects.new(name, mesh)
+        self.collection.objects.link(obj)
+        return obj
+
+    def texts(self, draw):
+        from unittest import mock
+        layout = mock.MagicMock()
+        result = draw(layout)
+        return result, [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+
+    def box(self):
+        return self.texts(lambda layout: self.mc.draw(layout, bpy.context))
+
+    def test_lists_the_parts_to_check(self):
+        n, texts = self.box()
+        self.assertEqual(n, 2)
+        self.assertIn("Bitte prüfen (2):", texts)
+        self.assertIn("Split Bush top M2 (x2)", texts)        # both bushes in one row
+        self.assertIn("Originalfarbe", texts)                 # the bushes are still white
+        self.assertIn("Magnet NE1000", texts)
+        self.assertIn("Stainless Steel.001", texts)           # the magnet's provisional preset
+        self.assertIn("Teil anklicken zum Ändern", texts)
+        self.assertNotIn("Zurück zur Kamera", texts)          # not in the local view
+
+    def test_choosing_a_material_checks_the_part(self):
+        result = bpy.ops.dis_render.set_material(part="Split Bush top M2", slot=0,
+                                                 material="Stainless Steel")
+        self.assertEqual(result, {"FINISHED"})
+        self.assertEqual([b.material_slots[0].material.name for b in self.bushes],
+                         ["Stainless Steel"] * 2)
+        bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0,
+                                        material="Stainless Steel.001")   # confirm it
+        n, texts = self.box()
+        self.assertEqual(n, 0)
+        self.assertIn("Alle Materialien geprüft", texts)
+
+    def test_back_to_the_original_colour(self):
+        original = self.materials.original_material(self.screw, 0)
+        self.assertEqual(self.mc.choices(self.screw, 0)[-1],
+                         (original.name, "Originalfarbe aus der .STEP-Datei"))
+        bpy.ops.dis_render.set_material(part="ISO 4762 - M4 x 20", slot=0,
+                                        material=original.name)
+        self.assertIs(self.screw.material_slots[0].material, original)
+        self.assertEqual(self.mc.material_text(self.screw, 0), "Originalfarbe")
+
+    def test_no_original_choice_without_colour(self):
+        self.assertEqual([name for name, _ in self.mc.choices(self.magnet, 0)],
+                         config.get()["materials"]["presets"])
+
+    def test_selected_part(self):
+        bpy.context.view_layer.objects.active = self.screw
+        _, texts = self.box()
+        self.assertIn("Ausgewähltes Teil:", texts)
+        self.assertIn("ISO 4762 - M4 x 20", texts)
+        self.assertIn("Stainless Steel", texts)
+        self.assertNotIn("Teil anklicken zum Ändern", texts)
+
+    def test_unknown_material_changes_nothing(self):
+        with self.assertRaises(RuntimeError):                 # report({"ERROR"}) in a script
+            bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0, material="Gold")
+        self.assertEqual(self.magnet.material_slots[0].material.name, "Stainless Steel.001")
+
+    def test_show_needs_a_3d_view(self):
+        self.assertFalse(bpy.ops.dis_render.show_part.poll())     # background: no 3D view
+        self.assertIsNone(self.mc.shown_part(bpy.context, list(self.collection.all_objects)))
+
+    def test_hint_in_the_render_box(self):
+        from unittest import mock
+        from dis_render.ui import panel
+        ops = dis_render.ui.operators
+        saved = dict(ops._job)
+        try:
+            ops._job.update(process=None, progress=None)
+            _, texts = self.texts(lambda layout: panel.DISRENDER_PT_main.draw(
+                mock.Mock(layout=layout), bpy.context))
+        finally:
+            ops._job.update(saved)
+        self.assertIn("2 Teile noch ungeprüft", texts)
+        self.assertIn("Materialien", texts)
+
+    def test_no_box_without_product(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        n, texts = self.box()
+        self.assertEqual((n, texts), (0, []))
 
 
 @unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")

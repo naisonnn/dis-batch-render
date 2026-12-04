@@ -21,3 +21,9 @@ STEP_922 = _path(
     "D:/Marketing/922_Electrostatic_Deflectors/922-S7-09-00003_B-01_Deflector_ISO-F100/Objekt-Files/"
     "922-S7-09-00003-B-01 - Deflector Assembly ISO-F100.STEP",
 )
+# a STEP file without any colours: the parts arrive without material slots (DESIGN §7)
+STEP_NO_COLOURS = _path(
+    "DIS_TEST_STEP_NO_COLOURS",
+    "D:/Marketing/931_Faraday_Cups/931-S7-09-00009_C-01_FaradayCup_CF63_AirCooled_30W/Objekt-Files/"
+    "931-S7-09-00009-C-01 - Faraday Cup, CF63 Air cooled (30W).STEP",
+)

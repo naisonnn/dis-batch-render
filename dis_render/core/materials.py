@@ -122,43 +122,111 @@ class Proposal:
 
 
 # === first matching rule for every material slot ===
-def propose(objects, rules: list[Rule]) -> list[Proposal]:
-    """One proposal per material slot of the given mesh objects (first matching rule wins)."""
+def propose(objects, rules: list[Rule], fallback: str | None = None) -> list[Proposal]:
+    """One proposal per material slot of the given mesh objects (first matching rule 
+    wins). A part without any material (.STEP file without colours) counts as one empty
+    slot. Where there is no original to keep, the slot gets `fallback` and is marked
+    uncertain."""
     proposals = []
     for obj in objects:
         if obj.type != "MESH":
             continue
         name = part_name(obj)
-        for index, slot in enumerate(obj.material_slots):
-            color = base_color(slot.material)
-            rule = next((r for r in rules if r.matches(name, color)), None)
+        originals = [slot.material for slot in obj.material_slots] or [None]
+        for index, original in enumerate(originals):
+            rule = next((r for r in rules if r.matches(name, base_color(original))), None)
             target = rule.material if rule else KEEP
+            material, uncertain = target, False
+            if target in (KEEP, UNCERTAIN):
+                material, uncertain = None, target == UNCERTAIN
+                if original is None:                # nothing to keep: provisional preset
+                    material, uncertain = fallback, True
             proposals.append(Proposal(
-                obj=obj, slot=index, part=name, original=slot.material,
-                material=None if target in (KEEP, UNCERTAIN) else target,
-                rule=rule.id if rule else None,
-                uncertain=target == UNCERTAIN,
+                obj=obj, slot=index, part=name, original=original, material=material,
+                rule=rule.id if rule else None, uncertain=uncertain,
             ))
     return proposals
 
 
+# === the check by hand: custom properties on every part, saved with the project ===
+CHECK_KEY = "dis_render_check"          # slot indices whose material should be checked
+ORIGINAL_KEY = "dis_render_original"    # slot index (as text) -> name of the imported mat
+
+
+# === put a material into a slot ===
+def _set_slot(obj: bpy.types.Object, slot: int, material: bpy.types.Material) -> None:
+    """Adds the slot if the part has none yet (.STEP file without colours). The replaced
+    material gets a fake user: it stays in the file, so switching back stays possible."""
+    if slot >= len(obj.material_slots):
+        obj.data.materials.append(None)
+    old = obj.material_slots[slot].material
+    if old is not None:
+        old.use_fake_user = True
+    obj.material_slots[slot].material = material
+
+
+# === put a slot on the check list or take it off ===
+def _set_check(obj: bpy.types.Object, slot: int, check: bool) -> None:
+    slots = set(obj.get(CHECK_KEY, []))
+    if check:
+        slots.add(slot)
+    else:
+        slots.discard(slot)
+    if slots:
+        obj[CHECK_KEY] = sorted(slots)
+    elif CHECK_KEY in obj:
+        del obj[CHECK_KEY]                          # nothing left to check
+
+
 # === write the proposals into the material slots ===
 def apply(proposals: list[Proposal], library: dict[str, bpy.types.Material]) -> int:
-    """Assign the proposed presets from `library` (preset name -> material); proposals
-    that keep the original are skipped. Returns the number of changed slots."""
+    """Assign the proposed presets from `library` (preset name -> material), remember the
+    imported material of every slot and put uncertain slots on the check list. 
+    Returns the number of changed slots."""
     missing = {p.material for p in proposals if p.material} - set(library)
     if missing:                                     # check first: change all slots or none
         raise KeyError(f"Presets missing in the material library: {sorted(missing)}")
     changed = 0
     for p in proposals:
-        if p.material is None:
-            continue
-        if p.original is not None:
-            p.original.use_fake_user = True         # keep it in the file, so the user can
-                                                    # switch back to it if wanted
-        p.obj.material_slots[p.slot].material = library[p.material]
-        changed += 1
+        if ORIGINAL_KEY not in p.obj:
+            p.obj[ORIGINAL_KEY] = {}
+        p.obj[ORIGINAL_KEY][str(p.slot)] = p.original.name if p.original else ""
+        if p.uncertain:
+            _set_check(p.obj, p.slot, True)
+        if p.material is not None:
+            _set_slot(p.obj, p.slot, library[p.material])
+            changed += 1
     return changed
+
+
+# === what is still to be checked by hand ===
+def to_check(objects) -> dict[str, list[int]]:
+    """Part name -> slot indices on the check list; each part once, sorted by name."""
+    todo = {}
+    for obj in objects:
+        for slot in obj.get(CHECK_KEY, []):
+            todo.setdefault(part_name(obj), set()).add(slot)
+    return {part: sorted(slots) for part, slots in sorted(todo.items())}
+
+
+# === all objects of one part (e.g. three identical bushes) ===
+def part_objects(objects, part: str) -> list[bpy.types.Object]:
+    return [o for o in objects if o.type == "MESH" and part_name(o) == part]
+
+
+# === the material a slot had after the import ("Originalfarbe") ===
+def original_material(obj: bpy.types.Object, slot: int) -> bpy.types.Material | None:
+    """None if the part had no material there or was not set up by apply()."""
+    name = obj.get(ORIGINAL_KEY, {}).get(str(slot), "")
+    return bpy.data.materials.get(name) if name else None
+
+
+# === the user's choice: one material for this slot of all objects of a part ===
+def assign(objects, slot: int, material: bpy.types.Material) -> None:
+    """Set the slot of every object to `material` and take it off the check list."""
+    for obj in objects:
+        _set_slot(obj, slot, material)
+        _set_check(obj, slot, False)
 
 
 # === preset materials from the library .blend, reusing those already in the file ===

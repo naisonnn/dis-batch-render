@@ -46,8 +46,12 @@ def prepare_product(cfg: dict, step_file) -> PrepareResult:
     reframe(cfg, res.root)
     library = materials.load_library(config.package_path(cfg["paths"]["material_library"]),
                                      cfg["materials"]["presets"])
-    proposals = materials.propose(res.objects, materials.load_rules(cfg["materials"]))
+    proposals = materials.propose(res.objects, materials.load_rules(cfg["materials"]),
+                                  cfg["materials"]["fallback"])
     assigned = materials.apply(proposals, library)
+    for obj in res.objects:             # the importer leaves every part selected
+        obj.select_set(False)
+    bpy.context.view_layer.objects.active = None
     uncertain = sorted({p.part for p in proposals if p.uncertain})
     return PrepareResult(root=res.root.name, parts=len(res.meshes), assigned=assigned,
                          uncertain=uncertain, import_seconds=res.seconds)

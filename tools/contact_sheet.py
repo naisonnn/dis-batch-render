@@ -126,7 +126,8 @@ def main():
     if not args.no_materials:
         library = materials.load_library(config.package_path(cfg["paths"]["material_library"]),
                                          cfg["materials"]["presets"])
-        proposals = materials.propose(res.objects, materials.load_rules(cfg["materials"]))
+        proposals = materials.propose(res.objects, materials.load_rules(cfg["materials"]),
+                                      cfg["materials"]["fallback"])
         changed = materials.apply(proposals, library)
         uncertain = sorted({p.part for p in proposals if p.uncertain})
         print(f"materials: {changed} of {len(proposals)} slots assigned"

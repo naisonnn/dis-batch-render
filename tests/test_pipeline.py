@@ -37,6 +37,11 @@ class TestPrepareProduct(unittest.TestCase):
         self.assertIsInstance(r.root, str)                 # names, no Blender references
         self.assertGreater(r.import_seconds, 0)
 
+    def test_nothing_selected_afterwards(self):
+        """Else the panel's "Ausgewähltes Teil" would show some screw right away."""
+        self.assertEqual([o.name for o in self.collection().all_objects if o.select_get()], [])
+        self.assertIsNone(bpy.context.view_layer.objects.active)
+
     def test_product_in_the_collection_on_the_floor(self):
         root = bpy.data.objects[self.result.root]
         self.assertIn(root, list(self.collection().objects))

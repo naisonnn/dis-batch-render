@@ -146,6 +146,8 @@ cleanup_topology = false
 
 [materials]
 presets = ["Stainless Steel", "Stainless Steel.001", "Copper", "Copper Dark"]
+# for parts without a colour that no rule names (STEP file without colours)
+fallback = "Stainless Steel.001"
 # Material rules (docs/DESIGN.md §7): checked top to bottom for every material slot,
 # the first matching rule wins; no match = keep the original material.
 # All criteria a rule gives must hold:

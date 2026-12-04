@@ -88,6 +88,12 @@ class TestDefaults(unittest.TestCase):
         self.assertTrue(1 <= r["preview_resolution_percent"] <= 100)
         self.assertGreater(r["preview_samples"], 0)
 
+    def test_material_fallback(self):
+        """Nathan, 04.12.2026: parts without colour and rule get Stainless Steel.001 (+ check)."""
+        m = self.cfg["materials"]
+        self.assertEqual(m["fallback"], "Stainless Steel.001")
+        self.assertIn(m["fallback"], m["presets"])
+
 
 class TestOverrides(unittest.TestCase):
     def test_merge_tables_replace_lists(self):

@@ -8,9 +8,11 @@ import unittest
 import bpy
 
 from dis_render.core import config, importer, materials
-from fixtures import STEP_922, STEP_931
+from fixtures import STEP_922, STEP_931, STEP_NO_COLOURS
 
 CFG = config.load_config()
+FALLBACK = CFG["materials"]["fallback"]
+WHITE = (0.973, 0.965, 1.0)                 # "Split Bush top" in 943-00012: rule "white"
 
 
 class TestPartName(unittest.TestCase):
@@ -217,6 +219,22 @@ class TestPropose(unittest.TestCase):
         p = materials.propose([make_part("Gasket", [(0.5, 0.5, 0.5)])], rules)[0]
         self.assertEqual((p.material, p.rule, p.uncertain), (None, "k", False))
 
+    def test_part_without_material_uses_the_name_rules(self):
+        """STEP files without colours (931-00009, 933-00016): parts have no slot at all."""
+        p, = materials.propose([make_part("ISO 4762 - M4 x 20", [])], self.rules, FALLBACK)
+        self.assertEqual((p.slot, p.original, p.material, p.rule, p.uncertain),
+                         (0, None, "Stainless Steel", "standard-part", False))
+
+    def test_nothing_to_keep_gets_the_fallback_and_is_checked(self):
+        """Nathan, 04.12.2026: provisional Stainless Steel.001, but on the check list."""
+        for obj in (make_part("Magnet NE1000", []), make_part("Bracket", [None])):
+            p, = materials.propose([obj], self.rules, FALLBACK)
+            self.assertEqual((p.material, p.rule, p.uncertain), (FALLBACK, None, True), obj.name)
+
+    def test_without_fallback_nothing_is_assigned(self):
+        p, = materials.propose([make_part("Magnet NE1000", [])], self.rules)
+        self.assertEqual((p.material, p.uncertain), (None, True))
+
 
 @unittest.skipUnless(STEP_931.is_file() and STEP_922.is_file(), "example STEP files not found")
 class TestProposeExamples(unittest.TestCase):
@@ -270,6 +288,97 @@ class TestApply(unittest.TestCase):
         self.assertIn("Stainless Steel", str(ctx.exception))
         self.assertEqual([s.material for s in self.part.material_slots], self.originals)
         self.assertFalse(self.originals[0].use_fake_user)
+        self.assertNotIn(materials.ORIGINAL_KEY, self.part)
+
+    def test_adds_the_slot_to_a_part_without_material(self):
+        part = make_part("Magnet NE1000", [])
+        props = materials.propose([part], materials.load_rules(CFG["materials"]), FALLBACK)
+        self.assertEqual(materials.apply(props, self.library), 1)
+        self.assertEqual([s.material for s in part.material_slots], [self.library[FALLBACK]])
+
+
+class TestCheckList(unittest.TestCase):
+    """Check by hand (Nathan, 04.12.2026): check marks and imported materials are custom
+    properties of the parts, so they are saved with the project."""
+
+    def setUp(self):
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.library = {name: bpy.data.materials.new(name) for name in CFG["materials"]["presets"]}
+        self.bushes = [make_part("Split Bush top M2", [WHITE]) for _ in range(3)]
+        self.magnet = make_part("Magnet NE1000", [])
+        self.screw = make_part("ISO 4762 - M4 x 20", [(0.5, 0.5, 0.5)])
+        self.grey = self.screw.material_slots[0].material
+        self.objects = [*self.bushes, self.magnet, self.screw]
+        props = materials.propose(self.objects, materials.load_rules(CFG["materials"]), FALLBACK)
+        self.changed = materials.apply(props, self.library)
+
+    def test_apply_marks_and_remembers(self):
+        self.assertEqual(self.changed, 2)                            # magnet and screw
+        self.assertEqual(materials.to_check(self.objects),           # each part once, by name
+                         {"Magnet NE1000": [0], "Split Bush top M2": [0]})
+        self.assertIs(self.magnet.material_slots[0].material, self.library[FALLBACK])
+        self.assertIs(materials.original_material(self.screw, 0), self.grey)
+        self.assertIsNone(materials.original_material(self.magnet, 0))   # had no material
+        bush = self.bushes[0]
+        self.assertIs(materials.original_material(bush, 0), bush.material_slots[0].material)
+
+    def test_part_objects(self):
+        self.assertEqual(materials.part_objects(self.objects, "Split Bush top M2"), self.bushes)
+        empty = bpy.data.objects.new("Split Bush top M2", None)      # same name, no mesh
+        self.assertEqual(materials.part_objects([*self.objects, empty], "Split Bush top M2"),
+                         self.bushes)
+
+    def test_assign_to_all_objects_of_the_part(self):
+        whites = [b.material_slots[0].material for b in self.bushes]
+        steel = self.library["Stainless Steel"]
+        materials.assign(materials.part_objects(self.objects, "Split Bush top M2"), 0, steel)
+        self.assertEqual([b.material_slots[0].material for b in self.bushes], [steel] * 3)
+        self.assertEqual(materials.to_check(self.objects), {"Magnet NE1000": [0]})
+        for bush, white in zip(self.bushes, whites):
+            self.assertNotIn(materials.CHECK_KEY, bush)              # no empty leftovers
+            self.assertTrue(white.use_fake_user)                     # stays in the file ...
+            self.assertIs(materials.original_material(bush, 0), white)   # ... to switch back
+
+    def test_back_to_the_original(self):
+        materials.assign([self.screw], 0, self.library["Copper"])
+        materials.assign([self.screw], 0, materials.original_material(self.screw, 0))
+        self.assertIs(self.screw.material_slots[0].material, self.grey)
+
+    def test_each_slot_separately(self):
+        part = make_part("HTR1001 Assembly", [WHITE, (0.5, 0.5, 0.5), WHITE])
+        materials.apply(materials.propose([part], materials.load_rules(CFG["materials"])),
+                        self.library)
+        self.assertEqual(materials.to_check([part]), {"HTR1001 Assembly": [0, 2]})
+        materials.assign([part], 2, self.library["Stainless Steel"])
+        self.assertEqual(materials.to_check([part]), {"HTR1001 Assembly": [0]})
+
+    def test_survives_save_and_reload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "check.blend")
+            bpy.ops.wm.save_as_mainfile(filepath=path)
+            bpy.ops.wm.open_mainfile(filepath=path)
+        objects = list(bpy.data.objects)
+        self.assertEqual(materials.to_check(objects),
+                         {"Magnet NE1000": [0], "Split Bush top M2": [0]})
+        screw = materials.part_objects(objects, "ISO 4762 - M4 x 20")[0]
+        self.assertEqual(materials.original_material(screw, 0).name, "ISO 4762 - M4 x 20_0")
+
+
+@unittest.skipUnless(STEP_NO_COLOURS.is_file(), f"STEP not found: {STEP_NO_COLOURS}")
+class TestStepWithoutColours(unittest.TestCase):
+    def test_every_part_gets_a_material(self):
+        """931-00009: 81 parts without material; the name rules know all but 4 parts."""
+        bpy.ops.wm.read_homefile(use_empty=True)
+        res = importer.import_step(STEP_NO_COLOURS, CFG["importer"])
+        library = {name: bpy.data.materials.new(name) for name in CFG["materials"]["presets"]}
+        props = materials.propose(res.objects, materials.load_rules(CFG["materials"]), FALLBACK)
+        self.assertEqual(materials.apply(props, library), len(res.meshes))
+        for obj in res.meshes:
+            self.assertEqual(len(obj.material_slots), 1, obj.name)
+            self.assertIn(obj.material_slots[0].material, library.values())
+        self.assertEqual(set(materials.to_check(res.meshes)), {
+            "Cable Lug M3-Ni", "Split Bush top M2", "Split Bush top M3",
+            "Stepper Motor with Encoder - PKP268MD28A-R2FL"})
 
 
 LIBRARY = config.package_path(CFG["paths"]["material_library"])

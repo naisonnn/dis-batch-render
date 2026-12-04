@@ -183,6 +183,25 @@ Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Elt
 **Umgesetzt** in `core/materials.py` (20.11.2026): Regeln als `[[materials.rules]]` in `defaults.toml` (Kriterien `name` als Regex, `hue`/`saturation`/`value` als Bereiche – Farbton darf über 0° laufen –, `rgb` ± `tolerance`; Ziel = Preset, `"keep"` oder `"uncertain"`; Grenzen inklusive). Tippfehler in Schlüsseln und kaputte Muster werden mit Regel-ID gemeldet. `propose()` liefert pro Slot einen Vorschlag – für alle 186 Slots von 931/922 identisch mit dem Prototyp. `apply(proposals, library)` prüft erst, ob alle Presets in der Bibliothek sind (alles oder nichts), und setzt auf ersetzte Originale einen **Fake User**: Blender 5.2 verwirft Materialien ohne Nutzer beim Speichern + Neuladen (verifiziert) – sonst gäbe es kein „zurück zur Originalfarbe“. Proposals enthalten bpy-Verweise → kurzlebig (nach Undo/Neuladen ungültig); gespeichert wird über Teilename + Slot-Index.
 **UI:** Tabelle Teil/Gruppe | Originalfarbe | Vorschlag | Regel | Sicherheit; Dropdown zum Ändern; „Teil isolieren“ im Viewport; Korrektur optional als neue Regel speichern; Zuordnung im Sidecar.
 
+### Prüfung von Hand (04.12.2026)
+**Befund an 10 echten STEP-Dateien** (Probe über `D:\Marketing`, Regeln aus `defaults.toml`):
+- **2 von 10 kommen ganz ohne Farben an** (931-00009 Faraday Cup 30W: 81 Teile, 933-00016 Wien Filter CF63: 145 Teile). Die Teile haben dann **keinen einzigen Material-Slot** – `propose()` lieferte für sie nichts, gerendert hätte Blender sein Standard-Hellgrau.
+- Die Namensregeln allein treffen dort 89 % bzw. 94 % der Teile. Übrig bleiben z. B. Cable Lug M3-Ni, Split Bush top M2/M3, Stepper Motor (931-00009), Magnet 100x100x5, Magnet NE1000, Steel Plate, „Socket Crimp Cantact“ (Tippfehler im CAD-Namen; 933-00016).
+- „Unsicher“ (weiß/creme) ist selten: nur 943-00012 (Target Manipulator) mit 4 Teilen / 11 Slots (Cable Lug M3-Ni, HTR1001 Assembly, Split Bush top M2/M3). Dieselben Normteile tauchen in mehreren Produkten auf → später „als Regel merken“ lohnt sich.
+- Keine Meshes werden zwischen Objekten geteilt, alle Slots hängen am Mesh (`link = DATA`); bis zu 12 Slots pro Teil (HTR1001).
+
+**Entscheidungen (Nathan, 04.12.2026):**
+- **Teil ohne Farbe und ohne passende Regel** → vorläufig `Stainless Steel.001` (Konfig `materials.fallback`) **und** auf die Prüfliste. Allgemein: Wo es kein Original zum Behalten gibt (kein Slot, leerer Slot), gilt das Fallback + Prüfen.
+- **Panel „Materialien“** (zwischen „Produkt drehen“ und „Rendern“): Prüfliste der unsicheren Teile (je Teil einmal, mit Anzahl gleicher Teile „(×3)“) **und** das im Viewport angeklickte Teil – jeweils mit einem Menü: die vier Presets + „Originalfarbe aus der STEP-Datei“ (falls es eine gab). Eine Auswahl gilt für alle gleichnamigen Teile und nimmt sie von der Prüfliste (auch „Stainless Steel.001“ bestätigen).
+- **Zeigen** = Lokalansicht (`view3d.localview(frame_selected=True)`): nur dieses Teil, herangezoomt. Noch einmal klicken (oder „Zurück zur Kamera“) verlässt sie, und die **Kameraansicht kommt von selbst zurück** (in Blender mit Oberfläche erprobt; Lokalansicht wirkt nur im Viewport, nicht beim Rendern).
+- **Rendern bleibt erlaubt**; im Render-Kasten steht „n Teile noch ungeprüft“.
+
+**Umsetzung:**
+- Zustand als **Custom Properties am Objekt** (mit der .blend gespeichert, wandern beim Umbenennen mit): `dis_render_check` = Slot-Indizes auf der Prüfliste (Schlüssel wird gelöscht, wenn leer), `dis_render_original` = {Slot-Index als Text: Name des importierten Materials} für „zurück zur Originalfarbe“. Ersetzte Materialien behalten einen Fake User (§7 oben).
+- `propose(objects, rules, fallback)` behandelt ein Teil ohne Slot wie einen leeren Slot; `apply` legt den Slot an, merkt sich die Originale und setzt die Prüf-Markierung; `to_check`, `part_objects`, `original_material`, `assign` für das Panel (`core/materials.py`). `prepare_product` hebt am Ende die Auswahl auf (der Importer wählt alle Teile aus; sonst stünde unter „Ausgewähltes Teil“ gleich eine Schraube).
+- UI in `ui/material_check.py`: `show_part` (Lokalansicht an/aus/wechseln), `choose_material` (`wm.popup_menu` mit einem Eintrag pro Wahl), `set_material` (`bl_options = {"UNDO"}` ohne `REGISTER` → Strg+Z geht, aber kein „Letzte Aktion anpassen“-Kasten). Teilname in eigener Zeile, darunter das Material über die volle Breite – in der schmalen Seitenleiste wurden „[Teil][Material]“ nebeneinander beide abgeschnitten.
+- Später (nicht v0.1): Korrektur „als Regel merken“, Zuordnung im Sidecar (D13).
+
 ## 8. Materialbibliothek
 
 **Quelle der Presets:** `D:\Marketing\931_Faraday_Cups\931-S7-09-00026_B-01_FaradayCup_30mm\931-S7-09-00026_B-01-new.blend` (enthält alle vier).

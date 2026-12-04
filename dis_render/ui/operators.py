@@ -66,7 +66,7 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
         message = (f"Projekt angelegt: {result.parts} Teile, {result.assigned} Materialien "
                    "zugewiesen")
         if result.uncertain:
-            message += f"; bitte prüfen: {', '.join(result.uncertain)}"
+            message += f"; {len(result.uncertain)} Teile bitte unter „Materialien“ prüfen"
         self.report({"INFO"}, message)
         return {"FINISHED"}
 
