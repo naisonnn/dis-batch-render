@@ -1,7 +1,8 @@
-"""N-panel assistant: Projekt → Import → Materialien → Kontrolle → Rendern (UI texts German)."""
-from . import panel
+"""N-panel assistant: Projekt → Import → Materialien → Kontrolle → Rendern (UI texts in
+German)."""
+from . import operators, panel
 
-_modules = (panel,)
+_modules = (operators, panel)
 
 
 def register():

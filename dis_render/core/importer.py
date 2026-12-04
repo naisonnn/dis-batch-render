@@ -19,6 +19,7 @@ This is the only module that knows the extension – swap it here (D4).
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import time
 from dataclasses import dataclass
@@ -130,6 +131,12 @@ def _ensure_single_root(new_objects: list, name: str, collection) -> bpy.types.O
     return root
 
 
+# === edges steeper than angle_deg stay sharp (like "Shade Smooth by Angle") ===
+def _mark_sharp_edges(meshes: list, angle_deg: float) -> None:
+    for obj in meshes:
+        obj.data.set_sharp_from_angle(angle=math.radians(angle_deg))
+
+
 # === imports .STEP object file into blender as a object in a collection ===
 def import_step(filepath: str | os.PathLike, cfg: dict, collection=None) -> ImportResult:
     """Import a STEP file into ``collection`` (default: active collection).
@@ -180,4 +187,5 @@ def import_step(filepath: str | os.PathLike, cfg: dict, collection=None) -> Impo
     stem = os.path.splitext(os.path.basename(filepath))[0]
     root = _ensure_single_root(new_objects, stem, target)
     meshes = [o for o in new_objects if o.type == "MESH"]
+    _mark_sharp_edges(meshes, cfg["sharp_edge_angle"])
     return ImportResult(root=root, objects=new_objects, meshes=meshes, seconds=seconds)

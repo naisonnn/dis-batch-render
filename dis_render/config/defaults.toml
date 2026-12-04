@@ -123,6 +123,7 @@ up_axis = "Z"                       # NOT the importer default "Y": Z reproduces
                                     # exactly (tools/detect_up_axis.py); 922 is symmetric about its thin axis
 rotation_deg = "90"                 # enum string "-90"/"0"/"90"/"180"; matches both example projects (DESIGN §15)
 scale = 1.0
+sharp_edge_angle = 30.0             # degrees: edges steeper than this stay sharp ("Shade Smooth by Angle")
 merge_objects = false
 use_assembly_collections = false    # hierarchy arrives flat anyway; keeps parts directly in OBJEKT
 skip_construction_geometry = false  # its name-prefix filters ("line", "arc", "axis", "cut" …) could drop real parts

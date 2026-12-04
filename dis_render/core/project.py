@@ -107,6 +107,8 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
     on the disk is never written. An existing project file raises FileExistsError
     unless `overwrite`. 
     Returns the .STEP file inside the project."""
+    if not Path(step_file).is_file():
+        raise FileNotFoundError(f".STEP file not found: {step_file}")
     if paths.blend.exists() and not overwrite:
         raise FileExistsError(f"Project file already exists: {paths.blend}")
     for folder in (paths.output, paths.objects, paths.sequences):

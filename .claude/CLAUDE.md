@@ -8,7 +8,8 @@ Auftraggeber/Nutzer: Nathan Richter (Marketing). Muss auch für Kollegen **ohne 
 
 ## Status (20.11.2026)
 - Anforderungen geklärt, Vorlage und zwei Beispielprojekte analysiert, Regeln abgeleitet.
-- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (113 Tests grün, Laufzeit ~1 min – rendern winzige Bilder, starten einen zweiten Blender).
+- Repo-Gerüst steht: Extension `dis_render/` (Manifest validiert, baut), `core/config.py`, `core/importer.py` (STEP-Import, getestet), Status-Panel, `defaults.toml`, `tests/` (144 Tests grün, Laufzeit ~1¼ min – rendern winzige Bilder, starten einen zweiten Blender).
+- Stand 04.12.2026: `core/pipeline.py` (`prepare_product`, `reframe`, `product_root`, `turn_product`); Panel mit „Neues Projekt …“ (Dialog, in Blender mit Oberfläche erprobt) und Dreh-Knöpfen. Importer setzt scharfe Kanten ab 30° (`importer.sharp_edge_angle`; sonst verbeulte Flächen, DESIGN §15). Nathans Blender lädt `dis_render` per Junction direkt aus dem Repo (`…\extensions\user_default\dis_render` → `D:\Marketing\dis-batch-render\dis_render`); nach Code-Änderungen Blender neu starten.
 - Stand 27.11.2026: `core/placement.py` fertig (Normieren + Rahmung aller Kameras, geschlossene Formel, DESIGN §6); Kontaktabzug per `tools/contact_sheet.py` – Rahmung stimmt mit Nathans 922-/931-Renderings überein.
 - `core/materials.py` fertig (Regeln aus `[[materials.rules]]`, `propose`/`apply`, identisch mit Prototyp).
 - Materialbibliothek: Entscheidung **A** (Look 1:1). `tools/build_material_library.py` baut sie (388 KiB, keine Texturen, Render-Vergleich identisch); liegt in `dis_render/assets/DIS_Materialbibliothek.blend` (wird mit ausgeliefert); `materials.load_library` + `config.package_path` fertig (79 Tests grün).
@@ -112,7 +113,7 @@ Referenzimplementierung + Validierung: `tools/rule_prototype.py` (122 von 128 er
 5. ~~Materialbibliothek bauen (nach Nathans Entscheidung A/B).~~ (27.11.2026, Entscheidung A, `dis_render/assets/`)
 6. Render-Job (DESIGN §10): `core/render.py` mit GPU-Setup, Hintergrund, Nachbelichtung (`post_expose`, `auto_exposure` einmal pro Produkt an der Frontansicht), `render_view`, `render_all` und `project.render_file_name` fertig (27.11.2026). Vorhandene Bilder werden **standardmäßig überschrieben** (Nathan, 27.11.2026). Hintergrundprozess `core/job.py` (`start` → zweiter `blender -b`, `main` → Log-Datei mit `[i/n]`-Zeilen) fertig (27.11.2026).
 7. `project.py`: Projekt anlegen nach D17 (Vorlage laden → sofort als `<Artikelnummer>_<Revision>.blend` speichern → Platzhalter löschen, Import …), Ordner/Namen, Katalog. **Bestehende Projektdatei standardmäßig geschützt** (`FileExistsError`, ersetzen nur mit `overwrite=True`; Nathan, 27.11.2026) – anders als Renderings.
-8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei).
+8. Assistent im N-Panel (Projekt → Import → Materialien → Kontaktabzug → Rendern mit Fortschritt aus der Log-Datei). Fertig: „Neues Projekt …“, Dreh-Knöpfe. Offen: Rendern (Job starten, Fortschritt, Abbrechen; Artikelnummer/Revision in der Projektdatei ablegen), Kontaktabzug, Materialien prüfen (unsichere Teile), Meldungen aus `core` auf Deutsch.
 
 ## Nicht ins Repo
 STEP/PDF/glTF, Renderings, Bildsequenzen, Poliigon-Texturen, `.blend1`, Katalog-Excel (siehe `.gitignore`).

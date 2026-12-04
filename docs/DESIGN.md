@@ -345,6 +345,7 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Custom Properties pro Mesh: `step_source_file` (Pfad) und `step_node_path` (Name ohne `.001`) → stabiler Teile-Schlüssel für Sidecar und Materialregeln.
 - Materialien `mat_0` … (eins pro STEP-Farbe, Base Color im Principled BSDF; Metallic/Roughness vom glTF-Default 1/1 auf 0/0,5 korrigiert). 931: 9 Materialien, 922: 1 (SolidWorks-Blaugrau).
 - Maßstab Meter, **keine UV-Maps** (bestätigt §8).
+- **Glättung:** `shade_smooth` macht *alle* Flächen weich, ohne Winkelgrenze, und setzt keine scharfen Kanten (Attribut `sharp_face` vorhanden, `sharp_edge` fehlt) → ebene Flächen wirken an Kanten verbeult (gesehen im ersten Projekt aus dem Panel, 04.12.2026). Der Importer bietet keine Winkel-Option. Nathans 931-Projekte haben dieselbe Tessellierung, aber `sharp_edge` auf allen Teilen: scharf ab **30°** (Blender-Standard „Shade Smooth by Angle“) – nachgeprüft: `mesh.set_sharp_from_angle(30°)` auf den frischen Import ergibt Kante für Kante dieselben scharfen Kanten (45 561/45 561). → Nach dem Import auf jedes Mesh `set_sharp_from_angle` mit `importer.sharp_edge_angle` (Konfig, 30°) anwenden; Datenblock-Methode, braucht keinen Kontext.
 - Es wird nur ein temporäres GLB geschrieben und gelöscht; nichts landet neben der STEP-Datei.
 - Dauer (BALANCED-Werte oben): 931 (2 MB STEP) 0,9 s, 48 k Dreiecke · 922 (29 MB) 6,4 s, 257 k Dreiecke.
 

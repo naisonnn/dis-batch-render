@@ -18,7 +18,19 @@ class DISRENDER_PT_main(bpy.types.Panel):
         else:
             layout.label(text="STEP Importer fehlt", icon="ERROR")
             layout.label(text="Bitte unter Erweiterungen installieren.")
-        layout.label(text="Assistent folgt in v0.1.", icon="INFO")
+
+        layout.separator()
+        layout.operator("dis_render.new_project", text="Neues Projekt …", 
+                        icon="FILE_NEW")
+
+        box = layout.box()
+        box.label(text="Produkt drehen", icon="ORIENTATION_GIMBAL")
+        for axis in ("X", "Y", "Z"):
+            row = box.row(align=True)
+            for degrees in (-90, 90):
+                op = row.operator("dis_render.turn_product", text=f"{axis} "
+                                                             f"{degrees:+d}°")
+                op.axis, op.degrees = axis, degrees
 
 
 _classes = (DISRENDER_PT_main,)
