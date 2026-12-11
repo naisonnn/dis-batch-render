@@ -183,3 +183,22 @@ def image_count(cfg: dict, found: ProjectFile) -> tuple[int, int]:
     names = render_file_names(cfg, found.article, found.revision)
     output = found.blend.parent / cfg["folders"]["output"]
     return sum((output / name).is_file() for name in names), len(names)
+
+
+# === short name proposals for a new project ===
+def existing_short_name(cfg: dict, article: str, root=None) -> str | None:
+    """Short name of an existing project of this article (the newest revision), so a
+    new revision gets the same one - or None."""
+    for found in reversed(find_projects(cfg, root)):    # sorted: newest revision last
+        prefix = f"{found.article}_{found.revision}_"
+        folder = found.blend.parent.name
+        if found.article == article and folder.startswith(prefix):
+            return folder[len(prefix):]
+    return None
+
+
+def short_name_from(description: str) -> str:
+    """Catalog description -> short name: its words (letters and digits, "-" only inside
+    a word) joined by "_": "Faraday Cup, CF63 air cooled" -> "Faraday_Cup_CF63_air_cooled",
+    "Wien Filter CF63 - 4 BNC-Pins" -> "Wien_Filter_CF63_4_BNC-Pins"."""
+    return "_".join(re.findall(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*", description))

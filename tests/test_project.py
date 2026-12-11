@@ -311,3 +311,32 @@ class TestProjectInfo(unittest.TestCase):
         self.assertEqual(info, {"article": "931-S7-09-00026", "revision": "B-01",
                                 "short_name": "FaradayCup_30mm"})
         self.assertIs(type(info), dict)
+
+
+
+class TestShortNames(unittest.TestCase):
+    def test_from_the_catalog_description(self):
+        for description, short in (("Faraday Cup, CF63 air cooled", "Faraday_Cup_CF63_air_cooled"),
+                                   ("Wien Filter CF63 - 4 BNC-Pins", "Wien_Filter_CF63_4_BNC-Pins"),
+                                   ("Source + Extraction Assembly, ECRIS-2.45 (GHz)",
+                                    "Source_Extraction_Assembly_ECRIS-2_45_GHz"),
+                                   ("TOF-RGA (ARIS)", "TOF-RGA_ARIS"),
+                                   ("Deflector Assembly ISO-F100", "Deflector_Assembly_ISO-F100")):
+            with self.subTest(description):
+                self.assertEqual(project.short_name_from(description), short)
+                self.assertRegex(short, CFG["naming"]["short_name_pattern"])        # usable as is
+
+    def test_from_an_existing_project(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for rel in ("933_Wien/933-S7-09-00016_B-01_Wien_Filter_CF63/933-S7-09-00016_B-01.blend",
+                        "933_Wien/933-S7-09-00016_B-05_Wien_Filter_CF63_new/933-S7-09-00016_B-05.blend",
+                        "933_Wien/933-S7-09-00013_B-05_Other/933-S7-09-00013_B-05.blend",
+                        "933_Wien/933-S7-09-00020 Wien Filter/933-S7-09-00020_A-06.blend"):   # folder off-scheme
+                path = Path(tmp) / rel
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"")
+            name = project.existing_short_name
+            self.assertEqual(name(CFG, "933-S7-09-00016", tmp), "Wien_Filter_CF63_new")     # newest revision
+            self.assertEqual(name(CFG, "933-S7-09-00013", tmp), "Other")
+            self.assertIsNone(name(CFG, "933-S7-09-00020", tmp))
+            self.assertIsNone(name(CFG, "931-S7-09-00009", tmp))

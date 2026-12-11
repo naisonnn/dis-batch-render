@@ -11,6 +11,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+# bundled wheels (openpyxl): Blender installs them for the extension, tests import them directly
+sys.path[:0] = [str(w) for w in sorted((ROOT / "dis_render" / "wheels").glob("*.whl"))]
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 loader = unittest.TestLoader()

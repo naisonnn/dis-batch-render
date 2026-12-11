@@ -27,3 +27,6 @@ STEP_NO_COLOURS = _path(
     "D:/Marketing/931_Faraday_Cups/931-S7-09-00009_C-01_FaradayCup_CF63_AirCooled_30W/Objekt-Files/"
     "931-S7-09-00009-C-01 - Faraday Cup, CF63 Air cooled (30W).STEP",
 )
+
+# product catalog (DESIGN §9): the local copy, not in the repo
+CATALOG = _path("DIS_TEST_CATALOG", "D:/Marketing/Checklist Product Catalog Copy.xlsx")

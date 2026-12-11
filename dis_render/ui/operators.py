@@ -5,8 +5,56 @@ from pathlib import Path
 
 import bpy
 
-from ..core import config, job, pipeline, project
+from ..core import catalog, config, job, pipeline, project
 from . import image_window
+
+
+# === product catalog for the "Neues Projekt anlegen" dialog (read when the dialog opens) ===
+NO_PRODUCT = "NONE"
+_catalog = {"file": None, "products": [], "error": "", "items": []}
+
+
+def load_catalog() -> None:
+    """Read the catalog for the dialog: the products and the menu items, grouped by
+    category. Remembers which file was read and any error."""
+    cfg = config.get()
+    _catalog.update(file=catalog.find_file(cfg["paths"]["catalog"]), products=[],
+                    error="")
+    if _catalog["file"] is not None:
+        try:
+            _catalog["products"] = catalog.read_products(_catalog["file"], cfg)
+        except Exception as error:      # changed headers, broken file, openpyxl missing
+            _catalog["error"] = str(error)
+
+    items = [(NO_PRODUCT, "- von Hand eingeben -", "Artikelnummer und Revision tippen")]
+    category = None
+    for p in _catalog["products"]:
+        if p.category != category:      # heading of a category in the menu
+            items.append(("", p.category, ""))
+            category = p.category
+        items.append((p.article, f"{p.article}   {p.description}",
+                      f"Revision {p.revision or 'fehlt im Katalog'}"))
+    _catalog["items"] = items           # Blender needs the list to stay alive
+
+
+def _product_items(self, context):
+    return _catalog["items"] or [(NO_PRODUCT, "- von Hand eingeben -", "")]
+
+
+def fill_from_product(props, article: str) -> None:
+    """Choosing a product fills article number, revision and the short name: the one of
+    an existing project of this article, else made from the description."""
+    product = next((p for p in _catalog["products"] if p.article == article), None)
+    if product is None:
+        return
+    cfg = config.get()
+    props.article, props.revision = product.article, product.revision
+    props.short_name = (project.existing_short_name(cfg, product.article)
+                        or project.short_name_from(product.description))
+
+
+def _product_changed(self, context):
+    fill_from_product(self, self.product)
 
 
 # === new project: template -> project file -> import -> framing -> materials ===
@@ -15,6 +63,11 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
     bl_idname = "dis_render.new_project"
     bl_label = "Neues Projekt"
 
+    product: bpy.props.EnumProperty(
+        name="Produkt", items=_product_items, update=_product_changed,
+        options={"SKIP_SAVE"},
+        description="Aus dem Produktkatalog (nur „relevant for Marketing/Sales“); füllt "
+                    "Artikelnummer, Revision und Kurzname aus")
     article: bpy.props.StringProperty(name="Artikelnummer", description="9XX-S7-XX-XXXXX")
     revision: bpy.props.StringProperty(name="Revision", description="[A-Z]-XX, z.B. B-01")
     short_name: bpy.props.StringProperty(name="Kurzname", description="menschenlesbarer " \
@@ -23,11 +76,22 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
     overwrite: bpy.props.BoolProperty(name="Vorhandenes Projekt ersetzen", default=False)
 
     def invoke(self, context, event):
-        return context.window_manager.invoke_props_dialog(self, width=450)
+        load_catalog()
+        return context.window_manager.invoke_props_dialog(self, width=600)
 
 
     def draw(self, context):
         layout = self.layout
+        layout.prop(self, "product")
+        file = _catalog["file"]
+        if _catalog["error"]:
+            layout.label(text=f"Katalog nicht lesbar: {_catalog['error']}", icon="ERROR")
+        elif file is None:
+            layout.label(text="Kein Produktkatalog erreichbar - bitte von Hand ausfüllen",
+                         icon="INFO")
+        elif file != Path(config.get()["paths"]["catalog"][0]):
+            layout.label(text=f"Original nicht erreichbar - Kopie: {file}", icon="INFO")
+        layout.separator()
         for name in ("article", "revision", "short_name", "step_file", "overwrite"):
             layout.prop(self, name)
         if bpy.data.is_dirty:
@@ -271,3 +335,4 @@ def unregister():
         bpy.app.timers.unregister(_poll_job)
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)
+        

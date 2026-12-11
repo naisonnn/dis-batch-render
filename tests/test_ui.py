@@ -290,6 +290,93 @@ class TestMaterialCheck(unittest.TestCase):
         self.assertEqual((n, texts), (0, []))
 
 
+class TestCatalogInDialog(unittest.TestCase):
+    """The product menu of "Neues Projekt …" (DESIGN §9): catalog from the first readable
+    file, the copy if the original cannot be reached; choosing a product fills the fields."""
+
+    def setUp(self):
+        from test_catalog import BODY, HEAD, write_catalog
+        self.ops = dis_render.ui.operators
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.copy = self.root / "copy.xlsx"
+        write_catalog(self.copy, HEAD + BODY)
+        self.original = self.root / "server" / "original.xlsx"
+        self.saved_env = os.environ.get(config.ENV_VAR)
+        self.use([self.original, self.copy])
+
+    def tearDown(self):
+        if self.saved_env is None:
+            os.environ.pop(config.ENV_VAR, None)
+        else:
+            os.environ[config.ENV_VAR] = self.saved_env
+        config.get.cache_clear()
+        self.ops._catalog.update(file=None, products=[], error="", items=[])
+        self.tmp.cleanup()
+
+    def use(self, catalogs):
+        override = self.root / "config.toml"
+        listed = ", ".join(f'"{Path(c).as_posix()}"' for c in catalogs)
+        override.write_text(f'[paths]\nmarketing_root = "{self.root.as_posix()}"\ncatalog = [{listed}]\n',
+                            encoding="utf-8")
+        os.environ[config.ENV_VAR] = str(override)
+        config.get.cache_clear()
+        self.ops.load_catalog()
+
+    def dialog_texts(self):
+        from unittest import mock
+        layout = mock.MagicMock()
+        self.ops.DISRENDER_OT_new_project.draw(mock.Mock(layout=layout), bpy.context)
+        return [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+
+    def test_menu_from_the_copy(self):
+        self.assertEqual(self.ops._catalog["file"], self.copy)
+        items = self.ops._product_items(None, bpy.context)
+        self.assertEqual(items[0][0], self.ops.NO_PRODUCT)                       # typing stays possible
+        self.assertEqual([i[1] for i in items if i[0] == ""],                     # category headings
+                         ["902 - Ion Irradiation Facility", "931 - Faraday Cups"])
+        self.assertIn(("931-S7-09-00009", "931-S7-09-00009   Faraday Cup, CF63 air cooled", "Revision C-01"),
+                      items)
+        self.assertIn("Revision fehlt im Katalog", [i[2] for i in items if i[0] == "931-S7-09-00002"])
+        self.assertTrue(any("Original nicht erreichbar" in t for t in self.dialog_texts()))
+
+    def test_original_reachable(self):
+        self.original.parent.mkdir()
+        self.original.write_bytes(self.copy.read_bytes())
+        self.use([self.original, self.copy])
+        self.assertEqual(self.ops._catalog["file"], self.original)
+        self.assertFalse(any("Original" in t or "Katalog" in t for t in self.dialog_texts()))
+
+    def test_no_catalog(self):
+        self.use([self.original])
+        self.assertEqual(self.ops._product_items(None, bpy.context), [self.ops._catalog["items"][0]])
+        self.assertIn("Kein Produktkatalog erreichbar - bitte von Hand ausfüllen", self.dialog_texts())
+        self.use([])
+        self.assertIsNone(self.ops._catalog["file"])
+
+    def test_unreadable_catalog(self):
+        self.copy.write_bytes(b"not an xlsx")
+        self.use([self.copy])
+        self.assertEqual(self.ops._catalog["products"], [])
+        self.assertTrue(any(t.startswith("Katalog nicht lesbar:") for t in self.dialog_texts()))
+
+    def test_choosing_fills_the_fields(self):
+        from types import SimpleNamespace
+        props = SimpleNamespace(article="", revision="", short_name="")
+        self.ops.fill_from_product(props, "931-S7-09-00009")
+        self.assertEqual(vars(props), {"article": "931-S7-09-00009", "revision": "C-01",
+                                       "short_name": "Faraday_Cup_CF63_air_cooled"})
+        self.ops.fill_from_product(props, "931-S7-09-00002")                    # "UE": revision empty
+        self.assertEqual((props.revision, props.short_name), ("", "Faraday_Cup_CF100"))
+        blend = self.root / "931_Faraday_Cups" / "931-S7-09-00009_B-01_FC_CF63_air" / "931-S7-09-00009_B-01.blend"
+        blend.parent.mkdir(parents=True)
+        blend.write_bytes(b"")
+        self.ops.fill_from_product(props, "931-S7-09-00009")                    # existing project's name
+        self.assertEqual((props.revision, props.short_name), ("C-01", "FC_CF63_air"))
+        self.ops.fill_from_product(props, self.ops.NO_PRODUCT)                  # "von Hand": no change
+        self.assertEqual(props.article, "931-S7-09-00009")
+
+
 @unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")
 class TestNewProjectOperator(unittest.TestCase):
     """The marketing root is redirected to a temporary folder via DIS_RENDER_CONFIG."""

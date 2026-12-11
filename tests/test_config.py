@@ -88,6 +88,14 @@ class TestDefaults(unittest.TestCase):
         self.assertTrue(1 <= r["preview_resolution_percent"] <= 100)
         self.assertGreater(r["preview_samples"], 0)
 
+    def test_catalog(self):
+        """Paths per machine (original, then copy); columns by header text (DESIGN §9)."""
+        self.assertEqual(self.cfg["paths"]["catalog"], [])
+        c = self.cfg["catalog"]
+        self.assertEqual((c["sheet"], c["header_rows"], c["relevant_value"]), ("Tabelle1", 2, "yes"))
+        self.assertEqual(set(c["columns"]), {"category", "article", "revision", "description", "relevant"})
+        self.assertEqual(c["columns"]["description"], "Discription")                 # sic
+
     def test_material_fallback(self):
         """Nathan, 04.12.2026: parts without colour and rule get Stainless Steel.001 (+ check)."""
         m = self.cfg["materials"]
@@ -110,7 +118,7 @@ class TestOverrides(unittest.TestCase):
     def test_env_var(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "env.toml"
-            path.write_text('[paths]\ncatalog = "X:/catalog.xlsx"\n', encoding="utf-8")
+            path.write_text('[paths]\ncatalog = ["X:/catalog.xlsx"]\n', encoding="utf-8")
             old = os.environ.get(config.ENV_VAR)
             os.environ[config.ENV_VAR] = str(path)
             try:
@@ -120,7 +128,7 @@ class TestOverrides(unittest.TestCase):
                     del os.environ[config.ENV_VAR]
                 else:
                     os.environ[config.ENV_VAR] = old
-        self.assertEqual(cfg["paths"]["catalog"], "X:/catalog.xlsx")
+        self.assertEqual(cfg["paths"]["catalog"], ["X:/catalog.xlsx"])
 
 
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")

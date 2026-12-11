@@ -228,12 +228,25 @@ Texturen (falls B): `D:\Marketing\Vorlage Produktrendering\Assets\Materials\Poli
 
 ## 9. Produktkatalog (Excel)
 
-Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurierbar), Blatt `Tabelle1`:
+Datei: „Checklist Product Catalog.xlsx“, Blatt `Tabelle1`. Pfade (Nathan, 11.12.2026):
+- **Original** (Fileserver): `Y:\Projects\Default\S7 POC\20-Update Product Catalog for website\Project Management\Checklist Product Catalog.xlsx` – Leserecht beantragt (11.12.2026 noch „Permission denied“).
+- **Kopie** (Fallback): `D:\Marketing\Checklist Product Catalog Copy.xlsx`, heruntergeladen aus Rafaels OneDrive (Teams-Chatdatei; eine Einzelfreigabe lässt sich nicht per OneDrive synchronisieren, „Verknüpfung“ erzeugt nur eine `.url`).
+- Das Add-on soll das Original lesen und **auf die Kopie ausweichen**, wenn das Original nicht erreichbar ist (Nathan, 11.12.2026).
+
+Aufbau (Kopie vom 11.12.2026 untersucht):
 - Zweizeiliger Kopf: Zeile 1 `Main category`, `Sub category`, `relevant for Marketing/Sales`, `Product`, …, `Rendering yes/no?`, …; Zeile 2 unter „Product“: `Number`, `Revision`, `Discription` (sic).
-- Kategorien in verbundenen Zellen (`900 - Facilities` / `931 - Faraday Cups` …).
-- 60 Artikelnummern; Revisionen `A-01`, `B-01`, `C-01`, … sowie `UE`.
+- Kategorien in verbundenen Zellen (`900 - Facilities` / `931 - Faraday Cups` …); bei verbundenen Zellen steht der Wert nur in der ersten Zeile → beim Lesen nach unten weitertragen.
+- 60 Artikelnummern (+ EBIS-C2 ohne Nummer); Revisionen `A-01`, `B-01`, `C-01`, … sowie `UE` (8×). „relevant for Marketing/Sales“: 30 × `yes`, 22 × `no`, 8 leer. Zweites Blatt `Project scope` (Notizen, unwichtig).
 - Spalten per Kopfzeilen-Namen finden (nicht per Index). Nur lesen.
-- Blender-Python hat kein `openpyxl` → als Wheel in der Extension mitliefern (`blender_manifest.toml` → `wheels`; reines Python inkl. `et_xmlfile`).
+- Abgleich mit `D:\Marketing` (11.12.2026): Revisionen stimmen meist; 933-00016 liegt als B-01 vor, Katalog sagt B-05; 931-00026 (Faraday Cup 30 mm) fehlt im Katalog; Testprojekte mit `Z-99`.
+
+**Entscheidungen (Nathan, 11.12.2026), umgesetzt in `core/catalog.py` + Dialog „Neues Projekt …“:**
+- Lesen mit **`openpyxl`**, als Wheels mitgeliefert (`dis_render/wheels/`: `openpyxl-3.1.5`, `et_xmlfile-2.0.0`, reines Python, zusammen 269 KiB; `blender_manifest.toml` → `wheels`). Blender installiert sie beim Aktivieren bzw. beim nächsten Start nach einer Manifest-Änderung nach `extensions/.local/lib/python3.13/site-packages` (erprobt, auch für die Junction-Installation). Tests nehmen die Wheels direkt auf `sys.path`.
+- **Datei:** `paths.catalog` ist eine **Liste**, die erste lesbare Datei gewinnt (Original vor Kopie). Pfade nur in der Nutzer-Konfig (`<Extension-Nutzerordner>/config.toml`). Der Dialog zeigt an, wenn die Kopie benutzt wird, oder dass kein Katalog erreichbar ist bzw. er nicht lesbar ist.
+- **Auswahl:** nur Zeilen mit `yes` in „relevant for Marketing/Sales“ (`catalog.relevant_value`, leer = alle), im Menü „Produkt“ nach Unterkategorie gruppiert.
+- **Felder bleiben frei:** Die Wahl füllt Artikelnummer, Revision (bei `UE` leer → eintippen) und Kurzname aus; alles bleibt änderbar, „– von Hand eingeben –“ ist der erste Eintrag. Der Dialog funktioniert ohne Katalog.
+- **Kurzname:** von einem vorhandenen Projekt derselben Artikelnummer (neueste Revision), sonst aus der Beschreibung: Wörter mit `_` verbunden, Bindestrich nur innerhalb eines Wortes („Wien Filter CF63 - 4 BNC-Pins“ → `Wien_Filter_CF63_4_BNC-Pins`).
+- „Rendering yes/no?“ wird (noch) nicht ausgewertet.
 
 ## 10. Rendering
 
@@ -313,7 +326,7 @@ dis-batch-render/
 2. Materialbibliothek: Entscheidung A/B (§8).
 3. Kalibrierung: Schlankheits-Schwellen, `w_max`, Draufsicht-Regel – am besten mit einem breiten Produkt (z. B. Slit System, Type M) testen.
 4. Shadow Catcher für Transparent (§10).
-5. Pfad zum Produktkatalog. (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
+5. ~~Pfad zum Produktkatalog~~ → §9 (Original auf Y:, Leserecht beantragt; Kopie unter `D:\Marketing`). (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
 6. Vorlage aufräumen (optional): doppelter/leerer Track-To. (Test Monkey bleibt in der Vorlage, das Tool löscht ihn im Projekt.)
 
 ## 14. Analyse-Rohdaten

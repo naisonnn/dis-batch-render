@@ -3,13 +3,13 @@
 # Machine-specific values (catalog path, …) do NOT go here but into the user config
 # (see dis_render/core/config.py). It only needs the keys that differ, e.g.
 #   [paths]
-#   catalog = "D:/…/Checklist Product Catalog.xlsx"
+#   catalog = ["Y:/…/Checklist Product Catalog.xlsx", "D:/Marketing/Checklist Product Catalog Copy.xlsx"]
 
 [paths]
 marketing_root = "D:/Marketing"
 template = "assets/STUDIO_DIS.blend"
 material_library = "assets/DIS_Materialbibliothek.blend"
-catalog = ""                        # "Checklist Product Catalog.xlsx" – set per machine
+catalog = []                        # catalog files, the first readable one is used (original, then a copy) – set per machine
 blender = ""                        # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
@@ -21,6 +21,19 @@ short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: let
 blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
 contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
+
+[catalog]
+# "Checklist Product Catalog.xlsx" (docs/DESIGN.md §9): columns are found by their header text
+sheet = "Tabelle1"
+header_rows = 2                     # row 1 "Product" over row 2 "Number", "Revision", …
+relevant_value = "yes"              # only rows with this in the column "relevant"; "" = all rows
+
+[catalog.columns]
+category = "Sub category"           # merged cells: filled in only in the first row of a category
+article = "Number"
+revision = "Revision"
+description = "Discription"         # sic
+relevant = "relevant for Marketing/Sales"
 
 [folders]
 output = "Medien-Output"            # finished images
