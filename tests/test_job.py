@@ -1,8 +1,11 @@
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 import bpy
 
@@ -38,6 +41,31 @@ def image_size(path):
     return size
 
 
+def make_projects(folder, ids):
+    """Save the template as project files <folder>/<article>_<revision>_Test/<article>_<revision>.blend;
+    returns their entries for a batch job."""
+    bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+    projects = []
+    for article, revision in ids:
+        project_dir = os.path.join(folder, f"{article}_{revision}_Test")
+        os.makedirs(project_dir)
+        blend = os.path.join(project_dir, f"{article}_{revision}.blend")
+        bpy.ops.wm.save_as_mainfile(filepath=blend, copy=True)
+        projects.append({"blend": blend, "article": article, "revision": revision,
+                         "out_dir": os.path.join(project_dir, "Medien-Output")})
+    return projects
+
+
+def write_batch(folder, projects, **fields):
+    """Batch job, tiny and only Grey: N_CAMERAS images per project."""
+    data = {"projects": projects, "log": os.path.join(folder, "batch.log"), "background": "Grey",
+            "resolution_percent": 2, "samples": 4, **fields}
+    path = os.path.join(folder, "batch_job.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    return path, data
+
+
 def contact_sheet_fields(folder, **fields):
     return {"contact_sheet": os.path.join(folder, "931-S7-09-00026_B-01_Contact_Sheet.png"),
             "background": "Grey", "persistent_data": True, **fields}
@@ -59,8 +87,9 @@ class TestJobMainInProcess(unittest.TestCase):
         job.main([path])
         self.assertEqual(len(os.listdir(data["out_dir"])), N_IMAGES)
         lines = read_log(data)
-        self.assertTrue(lines[0].startswith("file: "))
-        self.assertTrue(lines[1].startswith("device: "))
+        self.assertEqual(lines[0], f"pid: {os.getpid()}")                # this process renders
+        self.assertTrue(lines[1].startswith("file: "))
+        self.assertTrue(lines[2].startswith("device: "))
         progress = [l for l in lines if re.match(r"\[\d+/\d+\] ", l)]
         self.assertEqual(len(progress), N_IMAGES)
         self.assertEqual(progress[-1].split()[0], f"[{N_IMAGES}/{N_IMAGES}]")
@@ -118,6 +147,59 @@ class TestJobMainInProcess(unittest.TestCase):
 
 
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestBatchInProcess(unittest.TestCase):
+    """main() with a project list: opens each file in turn (Nathan, 11.12.2026)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.projects = make_projects(self.tmp.name, [("931-S7-09-00026", "B-01"), ("922-S7-09-00003", "B-01")])
+
+    def tearDown(self):
+        bpy.ops.wm.read_homefile(use_empty=True)                  # release the project files
+        self.tmp.cleanup()
+
+    def test_every_project_and_on_after_a_failure(self):
+        missing = dict(self.projects[0], blend=os.path.join(self.tmp.name, "gone", "931-S7-09-00001_A-01.blend"))
+        path, data = write_batch(self.tmp.name, [self.projects[0], missing, self.projects[1]])
+        job.main([path])                                          # a failing project is no failure of the batch
+        for p in self.projects:
+            names = sorted(os.listdir(p["out_dir"]))
+            self.assertEqual(len(names), N_CAMERAS)
+            self.assertTrue(all(n.startswith(f"{p['article']}_{p['revision']}_Grey_") for n in names))
+        lines = read_log(data)
+        self.assertEqual(lines[0], f"pid: {os.getpid()}")
+        self.assertEqual([l for l in lines if l.startswith("project [")],
+                         [f"project [1/3] {self.projects[0]['blend']}", f"project [2/3] {missing['blend']}",
+                          f"project [3/3] {self.projects[1]['blend']}"])
+        errors = [l for l in lines if l.startswith("project error:")]
+        self.assertEqual(len(errors), 1)
+        self.assertIn("gone", errors[0])                          # says which file
+        self.assertEqual(lines[-1], f"done: 3 projects, {2 * N_CAMERAS} images, 1 failed")
+        p = job.read_progress(data["log"])
+        self.assertEqual((p.state, p.project, p.projects, p.name, p.failed, p.done, p.total),
+                         ("done", 3, 3, "922-S7-09-00003_B-01", 1, N_CAMERAS, N_CAMERAS))
+        self.assertEqual(bpy.data.filepath, self.projects[1]["blend"])           # last file is open
+        self.assertEqual(bpy.context.scene.render.resolution_percentage, 2)      # overrides in every file
+
+    def test_skip_existing(self):
+        path, data = write_batch(self.tmp.name, self.projects[:1], overwrite=False)
+        os.makedirs(self.projects[0]["out_dir"])
+        keep = os.path.join(self.projects[0]["out_dir"], "931-S7-09-00026_B-01_Grey_Front.png")
+        with open(keep, "wb") as f:
+            f.write(b"old")
+        job.main([path])
+        with open(keep, "rb") as f:
+            self.assertEqual(f.read(), b"old")
+        self.assertEqual(read_log(data)[-1], f"done: 1 projects, {N_CAMERAS - 1} images, 0 failed")
+
+    def test_project_files_stay_unchanged(self):
+        before = [os.path.getmtime(p["blend"]) for p in self.projects]
+        path, _ = write_batch(self.tmp.name, self.projects)
+        job.main([path])
+        self.assertEqual([os.path.getmtime(p["blend"]) for p in self.projects], before)   # never saved
+
+
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
 class TestJobStart(unittest.TestCase):
     """A real second Blender process, as the add-on will start it."""
 
@@ -162,6 +244,17 @@ class TestJobStart(unittest.TestCase):
         self.assertEqual(process.returncode, 1)
         self.assertTrue(any(l.startswith("error: ") for l in read_log(data)))
 
+    def test_batch_in_a_second_process_without_a_file(self):
+        projects = make_projects(self.tmp.name, [("931-S7-09-00026", "B-01")])
+        path, data = write_batch(self.tmp.name, projects)
+        process = job.start(None, data, os.path.join(self.tmp.name, "start_batch.json"))
+        self.assertIsNone(process.poll())
+        process.wait(timeout=600)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(len(os.listdir(projects[0]["out_dir"])), N_CAMERAS)
+        p = job.read_progress(data["log"])
+        self.assertEqual((p.state, p.pid, p.projects, p.failed), ("done", process.pid, 1, 0))
+
 
 class TestReadProgress(unittest.TestCase):
     def setUp(self):
@@ -189,7 +282,50 @@ class TestReadProgress(unittest.TestCase):
         self.assertEqual(self.progress("[31/32] y.png\n[32/32] z.png\ndone: 32 images\n"),
                          ("done", 32, 32, "done: 32 images"))
 
+    def test_batch(self):
+        head = ("pid: 4242\nproject [1/3] D:/M/931/P/931-S7-09-00026_B-01.blend\ndevice: OPTIX\n[1/8] a.png\n"
+                "[8/8] h.png\nproject [2/3] D:/M/922/P/922-S7-09-00003_B-01.blend\n"
+                "project error: KeyError('Target Cameras')\nproject [3/3] D:/M/933/P/933-S7-09-00016_B-01.blend\n"
+                "device: OPTIX\n")
+        self.progress(head)
+        p = job.read_progress(self.log)
+        self.assertEqual((p.state, p.pid, p.project, p.projects, p.name, p.failed, p.done, p.total),
+                         ("running", 4242, 3, 3, "933-S7-09-00016_B-01", 1, 0, 0))   # images from 0 again
+        self.progress(head + "[2/8] b.png\ndone: 3 projects, 10 images, 1 failed\n")
+        p = job.read_progress(self.log)
+        self.assertEqual((p.state, p.project, p.failed, p.done, p.total), ("done", 3, 1, 2, 8))
+
+    def test_single_job_is_no_batch(self):
+        self.progress("pid: 7\nfile: x\n[1/32] a.png\n")
+        p = job.read_progress(self.log)
+        self.assertEqual((p.pid, p.project, p.projects, p.name, p.failed), (7, 0, 0, "", 0))
+
     def test_error_message_is_the_exception(self):
         state, done, total, message = self.progress(
             "[3/32] c.png\nerror: Traceback (most recent call last):\n  File \"x\", line 1\nKeyError: 'revision'\n\n")
         self.assertEqual((state, done, total, message), ("error", 3, 32, "KeyError: 'revision'"))
+
+
+class TestProcess(unittest.TestCase):
+    def test_alive_and_stop(self):
+        self.assertTrue(job.process_alive(os.getpid()))
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            self.assertTrue(job.process_alive(process.pid))
+            job.stop(process.pid)
+            process.wait(timeout=10)
+            self.assertFalse(job.process_alive(process.pid))
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+    def test_stop_an_ended_process(self):
+        process = subprocess.Popen([sys.executable, "-c", "pass"])
+        process.wait(timeout=30)
+        self.assertFalse(job.process_alive(process.pid))
+        job.stop(process.pid)                                     # nothing to do, no error
+
+    def test_batch_folder_outside_an_extension(self):
+        folder = job.batch_folder()                               # tests do not run as installed extension
+        self.assertEqual(folder, Path(tempfile.gettempdir()) / "dis_render")
+        self.assertTrue(folder.is_dir())

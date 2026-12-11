@@ -22,6 +22,7 @@ class TestRegistration(unittest.TestCase):
             self.assertTrue(hasattr(bpy.types, "DIS_RENDER_OT_new_project"))
             self.assertEqual(bpy.ops.dis_render.new_project.idname(), "DIS_RENDER_OT_new_project")
             self.assertTrue(hasattr(bpy.types, "DISRENDER_PT_main"))
+            self.assertEqual(bpy.ops.dis_render.batch_render.idname(), "DIS_RENDER_OT_batch_render")
         finally:
             dis_render.unregister()
         self.assertFalse(hasattr(bpy.types, "DIS_RENDER_OT_new_project"))
@@ -94,6 +95,75 @@ class TestPanelTexts(unittest.TestCase):
         self.assertIn("Kontaktabzug fertig", texts)
         self.assertNotIn("Ordner öffnen", texts)
         self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+    def test_batch_box_also_while_rendering(self):
+        self.assertIn("Stapel rendern …", self.texts(False, "done", 32, 32))
+        self.assertIn("Stapel rendern …", self.texts(True, "running", 3, 32))    # no early return any more
+
+
+class TestBatchTexts(unittest.TestCase):
+    """The batch box in the panel, drawn into a recording stand-in for the layout."""
+
+    def setUp(self):
+        from dis_render.ui import batch
+        self.batch = batch
+        self.saved = dict(batch._batch)
+
+    def tearDown(self):
+        self.batch._batch.update(self.saved)
+
+    def draw(self, pid=0, keep_running=False, **progress):
+        from unittest import mock
+        from dis_render.core import job
+        p = job.Progress(**{"state": "running", "done": 0, "total": 0, "message": "", **progress})
+        self.batch._batch.update(pid=pid, keep_running=keep_running, log="D:/x/batch.log", progress=p)
+        layout = mock.MagicMock()
+        self.batch.draw(layout)
+        return layout
+
+    def texts(self, **kwargs):
+        return [c.kwargs["text"] for c in self.draw(**kwargs).mock_calls if "text" in c.kwargs]
+
+    def test_running(self):
+        layout = self.draw(pid=99, project=2, projects=3, name="922-S7-09-00003_B-01", done=8, total=32)
+        texts = [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+        self.assertIn("Projekt 2 von 3:", texts)
+        self.assertIn("922-S7-09-00003_B-01", texts)            # own line: the sidebar is narrow
+        self.assertIn("8 von 32 Bildern", texts)
+        self.assertNotIn("Stapel rendern …", texts)
+        bar = [c for c in layout.mock_calls if c[0].endswith("progress")][0]
+        self.assertAlmostEqual(bar.kwargs["factor"], (1 + 8 / 32) / 3)                # over the whole batch
+        self.assertNotIn("Läuft auch ohne Blender weiter", texts)
+        self.assertIn("Läuft auch ohne Blender weiter",
+                      self.texts(pid=99, keep_running=True, project=1, projects=3))
+
+    def test_starting(self):
+        self.assertIn("Vorbereitung …", self.texts(pid=99))
+        self.assertIn("Vorbereitung …", self.texts(pid=99, project=1, projects=3))    # first image not through
+
+    def test_finished(self):
+        texts = self.texts(state="done", project=3, projects=3)
+        self.assertIn("Stapel rendern …", texts)
+        self.assertIn("Stapel fertig: 3 von 3 Projekten", texts)
+        self.assertNotIn("Protokoll öffnen", texts)
+        texts = self.texts(state="done", project=3, projects=3, failed=1)
+        self.assertIn("Stapel fertig: 2 von 3 Projekten", texts)
+        self.assertIn("Protokoll öffnen", texts)
+
+    def test_cancelled_and_error(self):
+        self.assertIn("Stapel abgebrochen bei Projekt 2 von 3", self.texts(state="cancelled", project=2, projects=3))
+        self.assertIn("Stapel abgebrochen", self.texts(state="cancelled"))
+        texts = self.texts(state="error", message="KeyError: 'projects'")
+        self.assertIn("Stapel-Fehler: KeyError: 'projects'", texts)
+        self.assertIn("Protokoll öffnen", texts)
+
+    def test_nothing_yet(self):
+        self.batch._batch.update(pid=0, progress=None)
+        from unittest import mock
+        layout = mock.MagicMock()
+        self.batch.draw(layout)
+        self.assertEqual([c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs],
+                         ["Stapel", "Stapel rendern …"])
 
 
 LIBRARY = config.package_path(config.load_config()["paths"]["material_library"])
@@ -409,3 +479,132 @@ class TestRenderOperators(unittest.TestCase):
         self.assertEqual(bpy.ops.dis_render.cancel_render(), {"FINISHED"})
         p = self.watch()
         self.assertEqual((p.state, p.message), ("cancelled", "Abgebrochen"))
+
+
+
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestBatchOperators(unittest.TestCase):
+    """Stapel rendern with the template saved as a project. Timers do not run in background
+    Blender: the timer function is called by hand. The dialog's list is filled by invoke - here
+    the rows are passed like the dialog would."""
+
+    def setUp(self):
+        from dis_render.ui import batch
+        self.batch, self.saved = batch, dict(batch._batch)
+        dis_render.register()
+        self.tmp = tempfile.TemporaryDirectory()
+        folder = Path(self.tmp.name) / "931_Faraday_Cups" / "931-S7-09-00026_B-01_Test"
+        folder.mkdir(parents=True)
+        self.blend = folder / "931-S7-09-00026_B-01.blend"
+        self.output = folder / config.get()["folders"]["output"]
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        scene = bpy.context.scene
+        scene.render.resolution_percentage, scene.cycles.samples = 2, 4      # tiny renders
+        project.store_info(scene, "931-S7-09-00026", "B-01", "Test")
+        bpy.ops.wm.save_as_mainfile(filepath=str(self.blend))
+        self.row = {"name": folder.name, "blend": str(self.blend), "article": "931-S7-09-00026",
+                    "revision": "B-01", "images": "0/32", "selected": True}
+
+    def tearDown(self):
+        from dis_render.core import job
+        pid = self.batch._batch["pid"]
+        if pid:
+            job.stop(pid)
+            for _ in range(20):
+                if not job.process_alive(pid):
+                    break
+                time.sleep(0.5)
+        ops = dis_render.ui.operators
+        if ops._job["process"] is not None:
+            ops._job["process"].kill()
+            ops._job["process"].wait()
+            ops._job["process"] = None
+        dis_render.unregister()
+        self.batch._batch.update(self.saved)
+        bpy.ops.wm.read_homefile(use_empty=True)
+        self.tmp.cleanup()
+
+    def start(self, rows=None, **options):
+        self.assertEqual(bpy.ops.dis_render.batch_render(projects=rows or [self.row], **options), {"FINISHED"})
+        self.assertTrue(self.batch.running())
+
+    def watch(self, timeout=300):
+        start = time.monotonic()
+        while self.batch._poll_batch() is not None:
+            self.assertLess(time.monotonic() - start, timeout)
+            time.sleep(1.0)
+        self.assertFalse(self.batch.running())
+        return self.batch._batch["progress"]
+
+    def test_renders_the_ticked_projects(self):
+        n = sum(c["enabled"] for c in config.get()["cameras"]) * len(config.get()["backgrounds"])
+        self.assertTrue(bpy.ops.dis_render.batch_render.poll())
+        bpy.context.scene.render.resolution_percentage = 3          # not saved yet ...
+        self.start()
+        self.assertFalse(bpy.ops.dis_render.render.poll())          # one big render at a time
+        self.assertFalse(bpy.ops.dis_render.batch_render.poll())
+        self.assertTrue(bpy.ops.dis_render.contact_sheet.poll())    # allowed during a batch (Nathan)
+        self.assertTrue(bpy.ops.dis_render.cancel_batch.poll())
+        p = self.watch()
+        self.assertEqual((p.state, p.project, p.projects, p.failed, p.done, p.total),
+                         ("done", 1, 1, 0, n, n))
+        images = sorted(self.output.iterdir())
+        self.assertEqual(len(images), n)
+        img = bpy.data.images.load(str(images[0]), check_existing=False)
+        self.assertEqual(tuple(img.size), (4000 * 3 // 100, 2250 * 3 // 100))   # ... saved before the batch
+        bpy.data.images.remove(img)
+        self.assertTrue(bpy.ops.dis_render.render.poll())
+        self.assertTrue(bpy.ops.dis_render.batch_render.poll())
+
+    def test_nothing_ticked(self):
+        with self.assertRaises(RuntimeError):                       # ERROR report
+            bpy.ops.dis_render.batch_render(projects=[dict(self.row, selected=False)])
+        self.assertFalse(self.batch.running())
+
+    def test_no_batch_during_a_render(self):
+        bpy.ops.dis_render.render()
+        self.assertFalse(bpy.ops.dis_render.batch_render.poll())
+
+    def test_cancel(self):
+        self.start([self.row, self.row])
+        time.sleep(4)
+        self.assertEqual(bpy.ops.dis_render.cancel_batch(), {"FINISHED"})
+        p = self.watch()
+        self.assertEqual(p.state, "cancelled")
+        self.assertLess(len(list(self.output.iterdir())) if self.output.exists() else 0, 64)
+
+    def test_closing_blender_ends_the_batch(self):
+        self.start()
+        self.batch._stop_at_exit()                                  # what atexit calls
+        self.assertEqual(self.watch(timeout=20).state, "cancelled")
+
+    def test_keep_running_outlives_blender_and_is_found_again(self):
+        from dis_render.core import job
+        self.start(keep_running=True)
+        pid = self.batch._batch["pid"]
+        self.batch._stop_at_exit()
+        time.sleep(2)
+        self.assertTrue(job.process_alive(pid))                     # still rendering
+        dis_render.unregister()                                     # "restart"
+        self.batch._batch.update(pid=0, log=None, keep_running=False, progress=None)
+        dis_render.register()
+        self.assertTrue(self.batch.running())
+        self.assertEqual((self.batch._batch["pid"], self.batch._batch["keep_running"]), (pid, True))
+        self.assertEqual(self.watch().state, "done")
+
+    def test_restart_shows_the_last_batch(self):
+        import subprocess
+        import sys
+        from dis_render.core import job
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait(timeout=30)
+        log = job.batch_folder() / config.get()["render"]["batch_log_file"]
+        head = f"pid: {ended.pid}\nproject [1/2] D:/x/931-S7-09-00026_B-01.blend\n[3/32] a.png\n"
+        for text, state in ((head, "cancelled"), (head + "done: 2 projects, 64 images, 0 failed\n", "done")):
+            log.write_text(text, encoding="utf-8")
+            dis_render.unregister()
+            self.batch._batch.update(pid=0, log=None, keep_running=False, progress=None)
+            dis_render.register()
+            self.assertFalse(self.batch.running())
+            self.assertEqual(self.batch._batch["progress"].state, state)
+

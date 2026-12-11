@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from ..core import config, importer
-from . import material_check, operators
+from . import batch, material_check, operators
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -48,42 +48,48 @@ class DISRENDER_PT_main(bpy.types.Panel):
         todo = material_check.draw(layout, context)
 
         # render button with progress bar and status messages
-        box = layout.box()
-        box.label(text="Rendern", icon="RENDER_STILL")
-        running, progress = operators.render_state()
-        sheet = operators.is_contact_sheet_job()
-        if running:
-            what = "Kontaktabzug: " if sheet else ""
-            if progress.total:
-                box.progress(factor=progress.done / progress.total, type="BAR",
-                             text=f"{what}{progress.done} von {progress.total} Bildern")
-            else:
-                box.progress(factor=0.0, type="BAR", text=f"{what}Vorbereitung …")
-            box.operator("dis_render.cancel_render", icon="CANCEL")
-            return
-        row = box.row(align=True)
-        row.operator("dis_render.contact_sheet", text="Kontaktabzug", icon="IMAGE_DATA")
-        row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
-        box.operator("dis_render.render", text="Alle Bilder rendern", 
-                     icon="RENDER_STILL")
-        if todo:
-            box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
-        if progress is None:
-            return
-        if progress.state == "done" and sheet:
-            box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
-        elif progress.state == "done":
-            box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
-            if bpy.data.filepath:
-                output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]
-                op = box.operator("wm.path_open", text="Ordner öffnen", 
-                                  icon="FILE_FOLDER")
-                op.filepath = str(output)
-        elif progress.state == "cancelled":
-            box.label(text=f"Abgebrochen nach {progress.done} von {progress.total} "
-                      "Bildern", icon="CANCEL")
-        elif progress.state == "error":
-            box.label(text=f"Fehler: {progress.message}", icon="ERROR")
+        _render_box(layout, cfg, todo)
+        batch.draw(layout)
+
+
+# === render box: buttons, progress bar and status messages of the open project ===
+def _render_box(layout, cfg: dict, todo: int) -> None:
+    box = layout.box()
+    box.label(text="Rendern", icon="RENDER_STILL")
+    running, progress = operators.render_state()
+    sheet = operators.is_contact_sheet_job()
+    if running:
+        what = "Kontaktabzug: " if sheet else ""
+        if progress.total:
+            box.progress(factor=progress.done / progress.total, type="BAR",
+                         text=f"{what}{progress.done} von {progress.total} Bildern")
+        else:
+            box.progress(factor=0.0, type="BAR", text=f"{what}Vorbereitung …")
+        box.operator("dis_render.cancel_render", icon="CANCEL")
+        return
+    row = box.row(align=True)
+    row.operator("dis_render.contact_sheet", text="Kontaktabzug", icon="IMAGE_DATA")
+    row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
+    box.operator("dis_render.render", text="Alle Bilder rendern", 
+                 icon="RENDER_STILL")
+    if todo:
+        box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
+    if progress is None:
+        return
+    if progress.state == "done" and sheet:
+        box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
+    elif progress.state == "done":
+        box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
+        if bpy.data.filepath:
+            output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]
+            op = box.operator("wm.path_open", text="Ordner öffnen", 
+                              icon="FILE_FOLDER")
+            op.filepath = str(output)
+    elif progress.state == "cancelled":
+        box.label(text=f"Abgebrochen nach {progress.done} von {progress.total} "
+                  "Bildern", icon="CANCEL")
+    elif progress.state == "error":
+        box.label(text=f"Fehler: {progress.message}", icon="ERROR")
 
 
 _classes = (DISRENDER_PT_main,)

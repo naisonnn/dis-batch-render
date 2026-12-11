@@ -136,3 +136,50 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
     remove_placeholders(cfg["template"]["placeholder_objects"])
     bpy.ops.wm.save_mainfile()
     return step_copy
+
+
+# === file names of all final images of a product ===
+def render_file_names(cfg: dict, article: str, revision: str) -> list[str]:
+    """Every enabled camera x every background, in render order."""
+    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"])
+            for c in cfg["cameras"] if c["enabled"] for b in cfg["backgrounds"]]
+
+
+# === project files below the martketing folder (for the batch) ===
+@dataclass
+class ProjectFile:
+    blend: Path     # <category>/<project folder>/<article_revision>.blend
+    article: str
+    revision: str
+
+
+def blend_name_pattern(naming: dict) -> re.Pattern:
+    """Regex for project file names after naming["blend_file"], with the groups
+    "article" and "revision" (their patterns without ^ and $)."""
+    pattern = re.escape(naming["blend_file"])
+    for key in ("article", "revision"):
+        group = f"(?P<{key}>{naming[key + '_pattern'].strip('^$')})"
+        pattern = pattern.replace(re.escape("{" + key + "}"), group)
+    return re.compile(pattern)
+
+
+def find_projects(cfg: dict, root=None) -> list[ProjectFile]:
+    """All project files <category>/<project>/<blend_file> below `root` (default:
+    paths.marketing_root), sorted by path. Article number and revision come from the
+    file name, so projects made by hand count too."""
+    pattern = blend_name_pattern(cfg["naming"])
+    root = Path(root or cfg["paths"]["marketing_root"])
+    found = []
+    for blend in sorted(root.glob("*/*/*.blend")):
+        match = pattern.fullmatch(blend.name)
+        if match:
+            found.append(ProjectFile(blend, match["article"], match["revision"]))
+    return found
+
+
+# === how many final images a project already has ===
+def image_count(cfg: dict, found: ProjectFile) -> tuple[int, int]:
+    """(images already in its output folder, images a full render makes)."""
+    names = render_file_names(cfg, found.article, found.revision)
+    output = found.blend.parent / cfg["folders"]["output"]
+    return sum((output / name).is_file() for name in names), len(names)

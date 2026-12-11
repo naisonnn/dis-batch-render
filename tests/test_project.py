@@ -135,6 +135,83 @@ class TestFindCategoryFolder(unittest.TestCase):
         self.assertEqual(folder.name, "931_Faraday_Cups")
 
 
+class TestRenderFileNames(unittest.TestCase):
+    def test_every_camera_with_every_background(self):
+        names = project.render_file_names(CFG, "931-S7-09-00026", "B-01")
+        n = sum(c["enabled"] for c in CFG["cameras"]) * len(CFG["backgrounds"])
+        self.assertEqual(len(names), n)                                       # 8 × 4
+        self.assertEqual(len(set(names)), n)
+        self.assertEqual(names[:2], ["931-S7-09-00026_B-01_Grey_Front.png",     # render order:
+                                     "931-S7-09-00026_B-01_Bright_Front.png"])  # camera, then background
+        self.assertFalse(any("_Back.png" in name for name in names))          # disabled camera
+
+
+class TestFindProjects(unittest.TestCase):
+    """Project files two levels down: <category>/<project folder>/<article>_<revision>.blend."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for rel in ("931_Faraday_Cups/931-S7-09-00026_B-01_FaradayCup_30mm/931-S7-09-00026_B-01.blend",
+                    "922_Deflectors/922-S7-09-00003_B-01_Deflector_ISO-F100/922-S7-09-00003_B-01.blend",
+                    "931_Faraday_Cups/931-S7-10-00001_A-01_X/931-S7-10-00001_A-01.blend",
+                    # not projects of the scheme:
+                    "931_Faraday_Cups/931-S7-09-00026_B-01_FaradayCup_30mm/931-S7-09-00026_B-01.blend1",
+                    "931_Faraday_Cups/931-S7-09-00006_A-01_X/Faraday Cup 3W New Studio.blend",
+                    "931_Faraday_Cups/931-S7-09-00011_A-01_X/931-S7-09-00011_A-01 Join.blend",
+                    "931_Faraday_Cups/931-S7-09-00012_B01_X/931-S7-09-00012_B01.blend",
+                    "931_Faraday_Cups/931-S7-09-00013_A-01.blend",                      # one level too high
+                    "911_EBIS/Animation/Old/911-S7-09-00001_A-01.blend"):               # one level too deep
+            path = self.root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_scheme_and_order(self):
+        found = project.find_projects(CFG, self.root)
+        self.assertEqual([(f.article, f.revision) for f in found],                  # sorted by path
+                         [("922-S7-09-00003", "B-01"), ("931-S7-09-00026", "B-01"), ("931-S7-10-00001", "A-01")])
+        self.assertEqual(found[0].blend, self.root / "922_Deflectors" / "922-S7-09-00003_B-01_Deflector_ISO-F100"
+                         / "922-S7-09-00003_B-01.blend")
+
+    def test_follows_a_changed_scheme(self):
+        cfg = dict(CFG, naming=dict(CFG["naming"], blend_file="{revision}_{article}.blend"))
+        path = self.root / "933_Wien" / "P" / "C-01_933-S7-09-00016.blend"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"")
+        found = project.find_projects(cfg, self.root)
+        self.assertEqual([(f.article, f.revision) for f in found], [("933-S7-09-00016", "C-01")])
+
+    def test_pattern_has_no_wildcard_dot(self):
+        pattern = project.blend_name_pattern(CFG["naming"])
+        self.assertIsNone(pattern.fullmatch("931-S7-09-00026_B-01xblend"))          # "." is a real dot
+        self.assertEqual(pattern.fullmatch("931-S7-09-00026_B-01.blend")["revision"], "B-01")
+
+    def test_root_from_config(self):
+        cfg = dict(CFG, paths=dict(CFG["paths"], marketing_root=str(self.root)))
+        self.assertEqual(len(project.find_projects(cfg)), 3)
+
+    def test_image_count(self):
+        found = project.find_projects(CFG, self.root)[1]                            # 931-S7-09-00026_B-01
+        output = found.blend.parent / CFG["folders"]["output"]
+        n = len(project.render_file_names(CFG, found.article, found.revision))
+        self.assertEqual(project.image_count(CFG, found), (0, n))                   # no output folder yet
+        output.mkdir()
+        for name in ("931-S7-09-00026_B-01_Grey_Front.png", "931-S7-09-00026_B-01_Blue_Top.png",
+                     "931-S7-09-00026_B-01_FaradayCup_30mm_Grey_Front.png",          # old naming
+                     "931-S7-09-00026_B-01_Grey_Back.png"):                         # disabled camera
+            (output / name).write_bytes(b"")
+        self.assertEqual(project.image_count(CFG, found), (2, n))
+
+    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
+    def test_real_marketing_folder(self):
+        found = project.find_projects(CFG)
+        self.assertIn(("931-S7-09-00026", "B-01"), [(f.article, f.revision) for f in found])
+        self.assertTrue(all(f.blend.is_file() for f in found))
+
+
 class TestProjectPaths(unittest.TestCase):
     def paths(self, short_name="FaradayCup_30mm", article="931-S7-09-00026", revision="B-01"):
         return project.project_paths(CFG, "D:/Marketing/931_Faraday_Cups", article, revision, short_name)

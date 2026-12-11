@@ -211,3 +211,5 @@ preview_samples = 32                # contact sheet; to tune
 overwrite_existing = true           # re-rendering replaces existing images
 log_file = "render.log"             # progress of the render job, in the project folder
 job_file = "render_job.json"        # job description for the second Blender, in the project folder
+batch_log_file = "batch.log"        # progress of a batch, in the extension's user folder
+batch_job_file = "batch_job.json"   # project list of a batch for the second Blender, next to it

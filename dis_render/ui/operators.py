@@ -123,14 +123,19 @@ def render_state():
     return _job["process"] is not None, _job["progress"]
 
 
-def _poll_job():
-    """Timer: read the log, redraw the 3D views; stop once the second Blender has 
-    ended."""
-    _job["progress"] = job.read_progress(_job["log"])
+def redraw_3d_views() -> None:
+    """Redraw every 3D view, so the panel shows the new progress."""
     for window in bpy.context.window_manager.windows:
         for area in window.screen.areas:
             if area.type == "VIEW_3D":
                 area.tag_redraw()
+
+
+def _poll_job():
+    """Timer: read the log, redraw the 3D views; stop once the second Blender has 
+    ended."""
+    _job["progress"] = job.read_progress(_job["log"])
+    redraw_3d_views()
     process = _job["process"]
     if process.poll() is None:
         return 1.0                      # still running: call again in 1s
@@ -182,7 +187,8 @@ class DISRENDER_OT_render(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return _can_start(context)
+        from . import batch
+        return _can_start(context) and not batch.running()  # one big render at a time
 
     def execute(self, context):
         output = Path(bpy.data.filepath).parent / config.get()["folders"]["output"]
