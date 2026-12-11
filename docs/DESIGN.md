@@ -2,7 +2,7 @@
 
 Stand: 20.11.2026 · Autor: Nathan Richter (Marketing, D.I.S Germany GmbH) mit Claude (Cowork)
 
-Dieses Dokument hält **alle bisher getroffenen Entscheidungen, das „Warum“ dahinter, die verifizierten Fakten zur Studio-Vorlage und die Analyse-Ergebnisse** fest. Es ist die ausführliche Referenz zur kompakten `CLAUDE.md`.
+Dieses Dokument hält **alle bisher getroffenen Entscheidungen, das „Warum“ dahinter, die verifizierten Fakten zur Studio-Vorlage und die Analyse-Ergebnisse** fest. Es ist die ausführliche Referenz zur kompakten `.claude/CLAUDE.md`.
 
 ---
 
@@ -67,12 +67,13 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 | D14 | **Orientierung**: Import-Ausrichtung übernehmen, Prüfung über Kontaktabzug aller Kameras, Dreh-Knöpfe (±90° um X/Y/Z) | Nathan entscheidet heute per PDF/Bauchgefühl – automatisch nicht zuverlässig lösbar. |
 | D15 | **Privates Git-Repo (GitHub)**; CAD-Daten, Renderings und Texturen bleiben draußen | Versionierung/Verteilung; STEP/PDF/PNG vertraulich und groß; Poliigon-Lizenz + Größe. |
 | D16 | Konventionen: Code, Bezeichner, Commits **Englisch**; UI-Texte **Deutsch**; Kommunikation mit Nathan Deutsch | Nutzer sind deutschsprachig; Code bleibt international lesbar. (Annahme – änderbar.) |
+| D17 | **Projekt aus beliebiger Blender-Datei starten** (auch „Neu“); das Tool lädt die Studio-Vorlage selbst, speichert sie sofort als Projektdatei und arbeitet erst dann weiter. Vorlage wird **mit der Extension ausgeliefert** (`dis_render/assets/STUDIO_DIS.blend`, Konfig `paths.template` relativ zum Add-on-Ordner, per `config.toml` überschreibbar) (Nathan, 27.11.2026) | Unabhängig vom Pfad `D:MarketingVorlage Produktrendering`; Kollegen haben nach Installation alles. Studio (Lichter + Light Linking, Cylorama, Kameras, Compositor, Render-Einstellungen) nicht per Code nachbauen oder appenden (Szene-/Welt-/Compositor-Einstellungen lassen sich nicht sauber anhängen, Namenskonflikte). |
 
 ## 4. Verifizierte Fakten: `STUDIO_DIS.blend`
 
 Pfad: `D:\Marketing\Vorlage Produktrendering\STUDIO_DIS.blend` (gespeichert mit 5.x, zstd-komprimiert, Header `BLENDER17-01v0500`).
 
-**Collections:** `STUDIO_DIS_DEFAULT` → `KAMERAS`, `LICHT` (→ `OBJEKTBELEUCHTUNG` (→ `REFLEX`), `HINTERGRUNDBELEUCHTUNG`), `EMPTIES`, `HINTERGRUND` (`Cylorama` – sic, ohne „c“), `OBJEKT` (enthält Platzhalter `Test Monkey` → beim Import entfernen/ausblenden).
+**Collections:** `STUDIO_DIS_DEFAULT` → `KAMERAS`, `LICHT` (→ `OBJEKTBELEUCHTUNG` (→ `REFLEX`), `HINTERGRUNDBELEUCHTUNG`), `EMPTIES`, `HINTERGRUND` (`Cylorama` – sic, ohne „c“), `OBJEKT` (enthält Platzhalter `Test Monkey` – nur Objekt, eigenes Mesh, eigenes Material „Testcolor Monkey Orange“, eigener Copy-Location-Constraint; nichts verweist auf ihn → im neuen Projekt löschen, in der Vorlage behalten).
 
 **Light Linking (kritisch):**
 - Fülllicht, Hauptlicht, Oberlicht, Streiflicht, Linker/Rechter Reflexstreifen → Empfänger nur Collection `OBJEKT`.
@@ -128,6 +129,10 @@ Liegt im Kategorieordner `D:\Marketing\<Klasse>_<Name>\` (z. B. `931_Faraday_Cup
 
 **Inhalt Projektordner:** `<Artikelnummer>_<Revision>.blend` · `Medien-Output/` (fertige Bilder) · `Objekt-Files/` (STEP, PDF; die dort liegenden `.gltf/.bin` stammen von früheren Importen – STEP Importer 1.2.1 legt keine mehr ab, §15) · `Render/` (Bildsequenzen für Videos).
 
+**Projekt anlegen** (`project.py`, 27.11.2026): `check_ids` (Muster aus `naming`, `re.fullmatch` – `$` allein ließe einen Zeilenumbruch am Ende durch), `find_category_folder` (Ordner mit Präfix `931_` unter `marketing_root`, `None` wenn keiner, Fehler bei mehreren), `project_paths` (alle Pfade nach Schema; prüft auch den Kurznamen gegen `naming.short_name_pattern` = Buchstaben/Ziffern/`_`/`-`, passt auf alle 22 vorhandenen Projekte), `create_project` (Ordner anlegen, STEP nach `Objekt-Files` kopieren, Vorlage laden → sofort als Projektdatei speichern → Platzhalter löschen; D17).
+**Bestehende Projektdatei: standardmäßig geschützt** (Entscheidung Nathan, 27.11.2026): `create_project` wirft `FileExistsError`, ersetzt nur mit `overwrite=True`. Der Assistent bietet dann „Bestehendes Projekt öffnen“ oder „Neu anlegen (ersetzt die Projektdatei)“. Grund: In der Projektdatei steckt Handarbeit (Materialkorrekturen, Drehungen, Schnitte) – anders als die jederzeit neu erzeugbaren Renderings (die werden standardmäßig überschrieben, §10).
+Fallstrick Windows/Python 3.13: `shutil.copy2` einer Datei auf sich selbst (STEP liegt schon in `Objekt-Files`) wirft `PermissionError` (WinError 32) statt `SameFileError` → vorher mit `os.path.samefile` prüfen. `bpy.ops.wm.open_mainfile` verwirft ungespeicherte Änderungen ohne Rückfrage → der Assistent fragt vorher (`bpy.data.is_dirty`).
+
 **Formate:** Artikelnummer `^\d{3}-S7-\d{2}-\d{5}$` (meist `S7-09`, Motorsteuerungen `S7-10`). Revision `^[A-Z]-\d{2}$` (in der Praxis `[A-Z]-01`; „UE“ ist irrelevant).
 
 ## 6. Platzierung & Rahmung (Spezifikation)
@@ -140,12 +145,17 @@ Liegt im Kategorieordner `D:\Marketing\<Klasse>_<Name>\` (z. B. `931_Faraday_Cup
 Rohdaten: §14.
 
 ### Algorithmus (v0.1)
-1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; `Test Monkey` entfernen/ausblenden.
+1. **Import** → alle Teile unter einem Root-Empty in `OBJEKT`; Platzhalter (`template.placeholder_objects`) im neuen Projekt **löschen** samt Mesh und nur von ihm benutztem Material (Nathan, 27.11.2026; `project.remove_placeholders`). Reihenfolge beim Anlegen: Vorlage öffnen → sofort als Projektdatei speichern → dann ändern, damit die Vorlage nie überschrieben wird.
 2. **Normieren:** Bounding Box aus evaluierten Mesh-Vertices (Welt), Produkt um Boden-Mittelpunkt so skalieren, dass größte Abmessung ≈ 0,4 m (Konfig). XY-Mitte auf (0, 0), Unterkante auf Cyclorama-Boden.
-3. **Silhouette:** konvexe Hülle aller Vertices (z. B. `bmesh.ops.convex_hull`) einmal berechnen → schnelle Projektion.
-4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Hülle. Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
-5. **Pro Kamera** (außer Draufsicht): Zoom (Persp: `lens`; Ortho: `ortho_scale`) so wählen, dass die Silhouettenhöhe = `h_ziel`, **aber** Breite ≤ `w_max` (Default 60 %, kalibrieren) – dann breitenbegrenzt. Danach `shift_y`, sodass der tiefste Punkt bei 9 % liegt, und `shift_x` zur horizontalen Zentrierung. Projektion via `bpy_extras.object_utils.world_to_camera_view`; bei Persp iterativ (Bisektion), da Zoom und Shift nicht exakt linear wirken.
+3. **Punkte:** alle Welt-Vertices des Produkts als numpy-Array (`foreach_get`); Projektion aller Punkte in alle Kameras dauert 3 ms (931, 24 k Punkte) bzw. 13 ms (922, 128 k) → keine konvexe Hülle nötig.
+4. **Schlankheit** aus der Frontansicht: `s = Höhe_px / Breite_px` der projizierten Punkte (unabhängig vom Zoom: `s = Δb / Δa`, s. u.). Zielhöhe `h_ziel` = 50 % bei `s ≤ 1,5`, 80 % bei `s ≥ 3,0`, linear dazwischen (Schwellen in der Konfig, mit Nathan kalibrieren). Gleiche Zielhöhe für alle Ansichten außer Draufsicht → konsistente Produktgröße über die Perspektiven.
+5. **Pro Kamera** (außer Draufsicht): Zoom (Persp: `lens`; Ortho: `ortho_scale`) so wählen, dass die Silhouettenhöhe = `h_ziel`, **aber** Breite ≤ `w_max` (Default 60 %, kalibrieren) – dann breitenbegrenzt. Danach `shift_y`, sodass der tiefste Punkt bei 9 % liegt, und `shift_x` zur horizontalen Zentrierung.
+   **Geschlossene Lösung, keine Iteration** (verifiziert 20.11.2026 gegen `world_to_camera_view`, Abweichung ≈ 1e-7): Da Position und Blickrichtung fest sind (Track-To), hat jeder Punkt feste Bildebenen-Koordinaten im Kamerasystem – Persp `a = x/−z`, `b = y/−z`; Ortho `a = x`, `b = y`. Mit Zoom `k` (Persp `lens/sensor_width`, Ortho `1/ortho_scale`; Sensor-Fit AUTO, Querformat) und Seitenverhältnis `r = W/H` gilt im Bild (0…1, unten links): `u = 0,5 + k·a − shift_x`, `v = 0,5 + (k·b − shift_y)·r`. Daraus: `k = min(h_ziel / (Δb·r), w_max / Δa)`, `shift_x = k·(a_min + a_max)/2`, `shift_y = k·b_min − (unten − 0,5)/r`. Kamera-Matrix wie Blender selbst mit `matrix_world.normalized()` verwenden.
+   Prototyp-Ergebnis 922 Front: Breite 28,1 %, Höhe 50 %, unten 9 % (Nathans Rendering: 27,1 / 48,2 / 8,8 %).
 6. **Draufsicht:** zentriert (shift_x/shift_y); Default: gleicher Maßstab (Pixel pro Meter) wie Frontansicht, begrenzt auf ≤ 60 % Breite / ≤ 80 % Höhe – mit Nathan kalibrieren.
+   **Umgesetzt** in `core/placement.py` (`frame_all`, 20.11.2026); Konfig: `[framing] reference_camera`, `top_view_scale` (Breite der Draufsicht relativ zur Frontansicht).
+   **Kontaktabzug-Vergleich** (`tools/contact_sheet.py`, transparent, Ränder aus dem Alphakanal): 922 bei 50 % Auflösung überall unten 8,8 %, Höhe 50,3 % (bei 10 % Auflösung 8,4 / 51,1 % – Kantenglättung/Glow; Nathans Renderings: Front 8,8 %). Abweichungen zu Nathans Bildern = Kalibrierfragen: Front_Top bei ihm unten 10,7–11,3 % (Regel: 9 %), ISO bei ihm 45–57 % hoch (uneinheitlich), Draufsicht 922-00003 bei ihm 1,3× größer (andere Projekte ≈ 1,05×).
+   **Entscheidung (Nathan, 20.11.2026):** Unterkante **überall 9 %**, auch Front_Top – keine Ausnahme pro Kamera. ISO (50 %) und `top_view_scale = 1.0` bleiben vorerst Standard; Draufsicht bei Bedarf nur über `top_view_scale` nachjustieren.
 7. Kamerapositionen, Track-To und Zielpunkt **nicht** verändern (Licht/Perspektive bleiben wie in der Vorlage). Werte pro Kamera im Sidecar speichern.
 8. Plausibilitätsprüfung + Warnung, wenn ein Teil das Bild verlässt oder unter dem Boden liegt.
 
@@ -170,7 +180,27 @@ Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Elt
 
 **Validierung** (`tools/rule_prototype.py`): Von 128 Material-Slots, die Nathan in beiden Projekten ersetzt hat, sagen die Regeln **122 identisch** voraus. Abweichungen: 931 – Insulator Ring, Insulating Spacer, Suppressor Electrode (Nathan: Stainless Steel, Regel: .001); 922 – drei Teile des SHV-Feedthroughs (Nathan: .001, Regel: Stainless Steel). Beides sind Fälle, in denen Nathan projektübergreifend selbst unterschiedlich entschieden hat. Teile, bei denen er das Original behalten hat, sind überwiegend verdeckt (Dichtungen, Zentrierringe, innere Schrauben).
 
+**Umgesetzt** in `core/materials.py` (20.11.2026): Regeln als `[[materials.rules]]` in `defaults.toml` (Kriterien `name` als Regex, `hue`/`saturation`/`value` als Bereiche – Farbton darf über 0° laufen –, `rgb` ± `tolerance`; Ziel = Preset, `"keep"` oder `"uncertain"`; Grenzen inklusive). Tippfehler in Schlüsseln und kaputte Muster werden mit Regel-ID gemeldet. `propose()` liefert pro Slot einen Vorschlag – für alle 186 Slots von 931/922 identisch mit dem Prototyp. `apply(proposals, library)` prüft erst, ob alle Presets in der Bibliothek sind (alles oder nichts), und setzt auf ersetzte Originale einen **Fake User**: Blender 5.2 verwirft Materialien ohne Nutzer beim Speichern + Neuladen (verifiziert) – sonst gäbe es kein „zurück zur Originalfarbe“. Proposals enthalten bpy-Verweise → kurzlebig (nach Undo/Neuladen ungültig); gespeichert wird über Teilename + Slot-Index.
 **UI:** Tabelle Teil/Gruppe | Originalfarbe | Vorschlag | Regel | Sicherheit; Dropdown zum Ändern; „Teil isolieren“ im Viewport; Korrektur optional als neue Regel speichern; Zuordnung im Sidecar.
+
+### Prüfung von Hand (04.12.2026)
+**Befund an 10 echten STEP-Dateien** (Probe über `D:\Marketing`, Regeln aus `defaults.toml`):
+- **2 von 10 kommen ganz ohne Farben an** (931-00009 Faraday Cup 30W: 81 Teile, 933-00016 Wien Filter CF63: 145 Teile). Die Teile haben dann **keinen einzigen Material-Slot** – `propose()` lieferte für sie nichts, gerendert hätte Blender sein Standard-Hellgrau.
+- Die Namensregeln allein treffen dort 89 % bzw. 94 % der Teile. Übrig bleiben z. B. Cable Lug M3-Ni, Split Bush top M2/M3, Stepper Motor (931-00009), Magnet 100x100x5, Magnet NE1000, Steel Plate, „Socket Crimp Cantact“ (Tippfehler im CAD-Namen; 933-00016).
+- „Unsicher“ (weiß/creme) ist selten: nur 943-00012 (Target Manipulator) mit 4 Teilen / 11 Slots (Cable Lug M3-Ni, HTR1001 Assembly, Split Bush top M2/M3). Dieselben Normteile tauchen in mehreren Produkten auf → später „als Regel merken“ lohnt sich.
+- Keine Meshes werden zwischen Objekten geteilt, alle Slots hängen am Mesh (`link = DATA`); bis zu 12 Slots pro Teil (HTR1001).
+
+**Entscheidungen (Nathan, 04.12.2026):**
+- **Teil ohne Farbe und ohne passende Regel** → vorläufig `Stainless Steel.001` (Konfig `materials.fallback`) **und** auf die Prüfliste. Allgemein: Wo es kein Original zum Behalten gibt (kein Slot, leerer Slot), gilt das Fallback + Prüfen.
+- **Panel „Materialien“** (zwischen „Produkt drehen“ und „Rendern“): Prüfliste der unsicheren Teile (je Teil einmal, mit Anzahl gleicher Teile „(×3)“) **und** das im Viewport angeklickte Teil – jeweils mit einem Menü: die vier Presets + „Originalfarbe aus der STEP-Datei“ (falls es eine gab). Eine Auswahl gilt für alle gleichnamigen Teile und nimmt sie von der Prüfliste (auch „Stainless Steel.001“ bestätigen).
+- **Zeigen** = Lokalansicht (`view3d.localview(frame_selected=True)`): nur dieses Teil, herangezoomt. Noch einmal klicken (oder „Zurück zur Kamera“) verlässt sie, und die **Kameraansicht kommt von selbst zurück** (in Blender mit Oberfläche erprobt; Lokalansicht wirkt nur im Viewport, nicht beim Rendern).
+- **Rendern bleibt erlaubt**; im Render-Kasten steht „n Teile noch ungeprüft“.
+
+**Umsetzung:**
+- Zustand als **Custom Properties am Objekt** (mit der .blend gespeichert, wandern beim Umbenennen mit): `dis_render_check` = Slot-Indizes auf der Prüfliste (Schlüssel wird gelöscht, wenn leer), `dis_render_original` = {Slot-Index als Text: Name des importierten Materials} für „zurück zur Originalfarbe“. Ersetzte Materialien behalten einen Fake User (§7 oben).
+- `propose(objects, rules, fallback)` behandelt ein Teil ohne Slot wie einen leeren Slot; `apply` legt den Slot an, merkt sich die Originale und setzt die Prüf-Markierung; `to_check`, `part_objects`, `original_material`, `assign` für das Panel (`core/materials.py`). `prepare_product` hebt am Ende die Auswahl auf (der Importer wählt alle Teile aus; sonst stünde unter „Ausgewähltes Teil“ gleich eine Schraube).
+- UI in `ui/material_check.py`: `show_part` (Lokalansicht an/aus/wechseln), `choose_material` (`wm.popup_menu` mit einem Eintrag pro Wahl), `set_material` (`bl_options = {"UNDO"}` ohne `REGISTER` → Strg+Z geht, aber kein „Letzte Aktion anpassen“-Kasten). Teilname in eigener Zeile, darunter das Material über die volle Breite – in der schmalen Seitenleiste wurden „[Teil][Material]“ nebeneinander beide abgeschnitten.
+- Später (nicht v0.1): Korrektur „als Regel merken“, Zuordnung im Sidecar (D13).
 
 ## 8. Materialbibliothek
 
@@ -182,7 +212,14 @@ Teilename = Objektname ohne `.001`-Suffixe/`_default`, zusätzlich Namen der Elt
 
 **Wichtiger Befund:** Die importierten Teile haben **keine UV-Maps** (alle 185 importierten Meshes beider Projekte geprüft; UVs haben nur die manuell erzeugten „Cut“-Objekte der Schnittansicht). Image-Texture-Nodes ohne Vector-Eingang nutzen UV → ohne UV-Map liest Cycles überall denselben Texel (per Testrender verifiziert: Bildvarianz ≈ 0). **Die 8K-Poliigon-Texturen wirken also bei normalen Renderings nur als Konstanten**; der gebürstete Look kommt allein aus der prozeduralen Gruppe. (Bei Schnittobjekten mit UVs würden sie sichtbar – relevant für v0.2.)
 
-**Offene Entscheidung (Nathan):**
+**Entscheidung (Nathan, 20.11.2026): A** – Look 1:1 behalten, Bildtexturen durch Konstanten ersetzen.
+**Umgesetzt:** `tools/build_material_library.py <quelle.blend> <bibliothek.blend>` ersetzt jeden Image-Texture-Node durch einen RGB-Node (+ Value-Node für Alpha, falls benutzt) und schreibt nur die vier Presets samt Node-Groups (`bpy.data.libraries.write`, 388 KiB, keine Bilder).
+- Konstante = was Cycles bei UV (0, 0) liest: Mittel der vier Eck-Texel (Linear + Repeat), **im gespeicherten sRGB gemittelt, dann linearisiert** – per Emissions-Render auf einer Fläche ohne UV verifiziert. Werte: BaseColor 0,4397/0,4508/0,4692 · Metallic 0,9804 · Roughness 0,2245 · Normal 0,501/0,510/1,0.
+- Normal Map (Tangent Space) ohne UV/Tangenten: Cycles nimmt die unveränderte Normale → Node bleibt, wirkt wie bisher nicht.
+- Vergleich 931 (Front, ISO_Left, Front_Top; 25 %, 128 Samples, fester Seed, ohne Denoiser): Original vs. Bibliothek weicht in 20–26 von 562 000 Pixeln um > 0,001 ab (Pfad-Divergenz durch Rundung), ein anderer Seed in ~150 000 Pixeln → visuell identisch.
+- Offen: 26 Node-Groups enthalten Duplikate (`Fresnel.001` …) – harmlos, Aufräumen optional.
+- **Ablage (Nathan, 20.11.2026):** `dis_render/assets/DIS_Materialbibliothek.blend` → wird mit der Extension ausgeliefert; Konfig `paths.material_library` relativ zum Add-on-Ordner. Laden per Append (`bpy.data.libraries.load(link=False)`), vorhandene Presets gleichen Namens werden wiederverwendet.
+Optionen zum Nachlesen:
 - **A – Look 1:1 behalten (empfohlen für v0.1):** Image-Nodes durch die Konstanten ersetzen, die Cycles heute liest (Texel bei UV (0, 0), Repeat + Linear). Keine externen Dateien mehr, kleine Bibliothek. Vorher/Nachher-Testrender pixelgenau vergleichen (Achtung: Normal Map im Tangent Space ohne UV).
 - **B – Echte Brushed-Textur** per Box-/Triplanar-Projektion (Object-Koordinaten). Sieht anders aus als bisher → nur nach Freigabe.
 
@@ -191,27 +228,70 @@ Texturen (falls B): `D:\Marketing\Vorlage Produktrendering\Assets\Materials\Poli
 
 ## 9. Produktkatalog (Excel)
 
-Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurierbar), Blatt `Tabelle1`:
+Datei: „Checklist Product Catalog.xlsx“, Blatt `Tabelle1`. Pfade (Nathan, 11.12.2026):
+- **Original** (Fileserver): `Y:\Projects\Default\S7 POC\20-Update Product Catalog for website\Project Management\Checklist Product Catalog.xlsx` – Leserecht beantragt (11.12.2026 noch „Permission denied“).
+- **Kopie** (Fallback): `D:\Marketing\Checklist Product Catalog Copy.xlsx`, heruntergeladen aus Rafaels OneDrive (Teams-Chatdatei; eine Einzelfreigabe lässt sich nicht per OneDrive synchronisieren, „Verknüpfung“ erzeugt nur eine `.url`).
+- Das Add-on soll das Original lesen und **auf die Kopie ausweichen**, wenn das Original nicht erreichbar ist (Nathan, 11.12.2026).
+
+Aufbau (Kopie vom 11.12.2026 untersucht):
 - Zweizeiliger Kopf: Zeile 1 `Main category`, `Sub category`, `relevant for Marketing/Sales`, `Product`, …, `Rendering yes/no?`, …; Zeile 2 unter „Product“: `Number`, `Revision`, `Discription` (sic).
-- Kategorien in verbundenen Zellen (`900 - Facilities` / `931 - Faraday Cups` …).
-- 60 Artikelnummern; Revisionen `A-01`, `B-01`, `C-01`, … sowie `UE`.
+- Kategorien in verbundenen Zellen (`900 - Facilities` / `931 - Faraday Cups` …); bei verbundenen Zellen steht der Wert nur in der ersten Zeile → beim Lesen nach unten weitertragen.
+- 60 Artikelnummern (+ EBIS-C2 ohne Nummer); Revisionen `A-01`, `B-01`, `C-01`, … sowie `UE` (8×). „relevant for Marketing/Sales“: 30 × `yes`, 22 × `no`, 8 leer. Zweites Blatt `Project scope` (Notizen, unwichtig).
 - Spalten per Kopfzeilen-Namen finden (nicht per Index). Nur lesen.
-- Blender-Python hat kein `openpyxl` → als Wheel in der Extension mitliefern (`blender_manifest.toml` → `wheels`; reines Python inkl. `et_xmlfile`).
+- Abgleich mit `D:\Marketing` (11.12.2026): Revisionen stimmen meist; 933-00016 liegt als B-01 vor, Katalog sagt B-05; 931-00026 (Faraday Cup 30 mm) fehlt im Katalog; Testprojekte mit `Z-99`.
+
+**Entscheidungen (Nathan, 11.12.2026), umgesetzt in `core/catalog.py` + Dialog „Neues Projekt …“:**
+- Lesen mit **`openpyxl`**, als Wheels mitgeliefert (`dis_render/wheels/`: `openpyxl-3.1.5`, `et_xmlfile-2.0.0`, reines Python, zusammen 269 KiB; `blender_manifest.toml` → `wheels`). Blender installiert sie beim Aktivieren bzw. beim nächsten Start nach einer Manifest-Änderung nach `extensions/.local/lib/python3.13/site-packages` (erprobt, auch für die Junction-Installation). Tests nehmen die Wheels direkt auf `sys.path`.
+- **Datei:** `paths.catalog` ist eine **Liste**, die erste lesbare Datei gewinnt (Original vor Kopie). Pfade nur in der Nutzer-Konfig (`<Extension-Nutzerordner>/config.toml`). Der Dialog zeigt an, wenn die Kopie benutzt wird, oder dass kein Katalog erreichbar ist bzw. er nicht lesbar ist.
+- **Auswahl:** nur Zeilen mit `yes` in „relevant for Marketing/Sales“ (`catalog.relevant_value`, leer = alle), im Menü „Produkt“ nach Unterkategorie gruppiert.
+- **Felder bleiben frei:** Die Wahl füllt Artikelnummer, Revision (bei `UE` leer → eintippen) und Kurzname aus; alles bleibt änderbar, „– von Hand eingeben –“ ist der erste Eintrag. Der Dialog funktioniert ohne Katalog.
+- **Kurzname:** von einem vorhandenen Projekt derselben Artikelnummer (neueste Revision), sonst aus der Beschreibung: Wörter mit `_` verbunden, Bindestrich nur innerhalb eines Wortes („Wien Filter CF63 - 4 BNC-Pins“ → `Wien_Filter_CF63_4_BNC-Pins`).
+- „Rendering yes/no?“ wird (noch) nicht ausgewertet.
 
 ## 10. Rendering
 
 - Pro Produkt 32 Bilder (8 Kameras × 4 Hintergründe). Dauer laut Nathan: Bright ≈ 1,5 min, andere 30–45 s → **≈ 25–30 min pro Produkt**.
 - Hintergründe können nicht aus einem Render abgeleitet werden (Farbe beeinflusst Licht/Reflexe).
 - GPU im Skript explizit setzen (Hintergrundprozess/Kollegen-PCs): `prefs.addons['cycles'].preferences.compute_device_type = 'OPTIX'`, `get_devices()`, alle Geräte aktivieren, `scene.cycles.device = 'GPU'`; Fallback CUDA → CPU; Denoiser OptiX → OpenImageDenoise.
-- Hintergrund-Render: Projekt speichern → `blender -b <projekt.blend> --python <render_job.py> -- --job <json>`; Fortschritt/Log in Datei, im Panel anzeigen.
-- Bestehende Dateien: warnen, nur mit Bestätigung überschreiben.
+- Hintergrund-Render (umgesetzt 27.11.2026, `core/job.py`): Projekt speichern → `job.start(blend, job, job_path)` schreibt die Job-Datei (JSON: `article`, `revision`, `out_dir`, `log`, optional `overwrite`, `resolution_percent`, `samples`) und startet `bpy.app.binary_path -b <projekt.blend> --python-exit-code 1 --python-expr "<import des Moduls über __name__>; main()" -- <job.json>` per `subprocess.Popen` (kehrt sofort zurück, kein Konsolenfenster). Im Kindprozess: `job.main()` → GPU-Setup, `render.render_all(..., log=…)`.
+  Log-Datei (zeilenweise, sofort geschrieben): `file: …`, `device: …`, `Transparent: exposure …`, `[i/n] <datei>` bzw. `[i/n] exists, skipped: …`, am Ende `done: k images` oder `error: <Traceback>`; Exit-Code 0/1. Das Panel liest den Fortschritt aus der letzten `[i/n]`-Zeile. Getestet mit echtem zweiten Prozess (32 Bilder, 2 %, 13 s).
+- Bestehende Dateien: **standardmäßig überschreiben** (Entscheidung Nathan, 27.11.2026 – ersetzt „nur mit Bestätigung“): Neu rendern heißt, die Bilder im `Medien-Output` werden ersetzt. Konfig `render.overwrite_existing = true`, `render.render_all(overwrite=True)` als Standard. Abschaltbar (`overwrite=False`): vorhandene Bilder werden übersprungen – nützlich, um einen abgebrochenen Lauf fortzusetzen.
+- **Nachbelichtung (heute Photoshop, muss ins Tool – Nathan, 27.11.2026):** Grey- und Blue-Renderings hellt Nathan in Photoshop auf („Licht → Belichtung +1,2“), Bright nicht.
+  Gemessen (eigene Re-Renderings seiner Projektdateien vs. ausgelieferte PNGs, Pixel für Pixel, 25 %): Der Schritt entspricht einer **reinen linearen Verstärkung** auf dem sRGB-Bild (sRGB → linear, × 2^EV, → sRGB), gleich für alle Kanäle: **Grey +1,70 EV** (Abweichung 0,004 / 0,008), **Blue +1,65 EV** (0,024 / 0,017) – identisch bei 922 Front und 931 ISO_Left. Das nominelle „+1,2“ wirkt also wie ≈ +1,7 EV linear. Bright: unverändert (Abweichung 0,003).
+  Umsetzung geplant: pro Hintergrund ein Wert in der Konfig, nach dem Rendern auf das Bild angewendet (nicht `view_settings.exposure`: das wirkt vor AgX und sähe anders aus). Zwischenschritt in 16 bit, damit dunkle Verläufe nach der ×3,2-Verstärkung nicht stufig werden.
+  **Transparent:** Nathan hellt **nach Augenmaß** auf (27.11.2026) → kein fester Wert: lineare Verstärkung bräuchte 922 ≈ +4,7 EV, 931 ≈ +2,7 EV, Tonkurven unterschiedlich. Gemeinsam ist das Ziel: mittlere Produkthelligkeit (sRGB) 0,557 bzw. 0,529 → **≈ 0,54**.
+  Lineare Verstärkung auf diesen Zielwert brennt die Lichter aus (931: 41 % weiße Produktpixel, Nathan 13,5 %). **Blender-Belichtung vor AgX** (`view_settings.exposure`, AgX rundet Lichter weich ab) trifft besser: 922 +4,25 EV → Abweichung 0,034 bei 0,2 % ausgebrannt (Nathan 0,1 %); 931 +2,25…2,5 EV → 0,064 (Nathan brannte hier mehr aus). Visuell sehr nah (Vergleichsbild 27.11.2026).
+  Pro Ansicht oder pro Produkt? Nathans 8 transparente 922-Ansichten haben sehr unterschiedliche Produkthelligkeit (Side 0,22 … Front_Right 0,60). Mit **einer** Belichtung für alle Ansichten (+4,0 EV) treffen 6 von 8 auf ≈ ±0,03 (Front, Front_L/R, Front_Top, ISO_L/R); Side und Top hat er deutlich dunkler gelassen. → Vorschlag: Belichtung **einmal pro Produkt** an der `reference_camera` (Frontansicht) bestimmen und für alle Ansichten verwenden (einheitlicher Look; die dünne Seitenansicht würde sonst stark aufgehellt).
+  `render.auto_exposure` vorab getestet: 922 Front +4,04 EV, 931 ISO_Left +2,58 EV, 931 Front +3,17 EV, je < 1,1 s (Vorschau 10 %, 16 Samples, 12 Bisektionsschritte); Gegenprobe bei 25 %/128 Samples: Produktmittel 0,535–0,537 (Ziel 0,54).
+  **Entscheidung (Nathan, 27.11.2026): Automatik.** Transparent automatisch – Belichtung vor AgX so wählen, dass die mittlere Produkthelligkeit den Zielwert (Konfig, 0,54) erreicht; Bestimmung an einer kleinen Vorschau per `save_render` mit verschiedenen Belichtungen (kein Neu-Rendern), später optional Korrektur pro Produkt im UI (Sidecar).
+- **Ausgebrannte Lichter nach der Nachbelichtung (Nathan, 04.12.2026, z. B. Z-99 Blue Front_Top):** Ursache ist die *harte* Begrenzung der reinen Verstärkung. Die Oberseite (glatte Kupferfläche, Hauptkamera schaut steil darauf und sieht die Spiegelung des Oberlichts) ist schon im Rohbild 0,80 und fast neutral (AgX entsättigt sehr helles Licht); ×2^1,65 ≈ 3,1 hebt sie auf 1,33 → 86 % der Fläche reines Weiß, Bohrungen verschwinden.
+  Photoshop rundet die Lichter dagegen ab: in Nathans ausgelieferten Bildern 0,00–0,02 % ausgebrannte Pixel, reine Verstärkung 0,06–2,5 %. Angepasst (Anzeigeraum, g = unbegrenzter sRGB-Wert nach der Verstärkung): y = g für g ≤ k, sonst y = k + (1−k)(1 − e^−(g−k)/(1−k)) – Steigung 1 am Knie (kein Knick), nähert sich 1, ohne sie zu erreichen. **Bestes Knie k = 0,62** für Grey und Blue (931 ISO_Left). Gegenprobe Fehler helle Pixel hart → Schulter: 922 Grey Front 0,159 → 0,108, 922 Grey Front_Top 0,158 → 0,111, 922 Blue Front_Top 0,069 → 0,061; Mitteltöne jeweils unverändert, ausgebrannt danach 0 %. Konfig `highlight_knee` pro Hintergrund (fehlt = 1,0 = harte Begrenzung wie bisher).
+  Grenze: Die Oberseite bleibt in Front_Top hell (≈ 0,89–0,94 statt 1,0, mit Zeichnung) – das kommt vom Licht der Vorlage, nicht von der Nachbelichtung; Photoshop hätte dasselbe ergeben.
+- **Hintergrund-Spot folgt Frontansicht links/rechts (Nathan, 04.12.2026):** Der Flächenstrahler „Hintergrundbeleuchtung Objekt-Spot“ (im Ursprung) zielt per Track-To auf das Empty „Target Background Spot“ (0; 4,75; 0, ohne Parent). Nathan setzte dessen X für die seitlich versetzten Frontkameras von Hand auf ≈ ±2,25 m. Exakt: Sichtlinie Kamera → `Target Cameras` bis zur Ebene y = 4,75 verlängern, x = c.x + (4,75 − c.y)/(t.y − c.y)·(t.x − c.x) = **+2,2531** (links, Kamera −1,5/−3,162) bzw. **−2,2531** (rechts); Front und Front_Top liegen auf der Achse (0). Andere Kameras bleiben laut Nathan unverändert → Kennzeichen `spot_follows = true` nur an diesen zwei Kameras, Y/Z unverändert, nach dem Lauf zurückgesetzt.
+  Geprüft (922 Grey Front_Left, 20 %): Spot bei X = 0 → hellste Hintergrundspalte bei 1 % der Bildbreite (Spot am Rand), bei +2,2531 → 49 %, Nathans Bild 48 %, Profilkorrelation 1,000.
+- **Kontaktabzug im Panel (Entscheidungen Nathan, 04.12.2026):** alle aktiven Kameras mit **Grey** (inkl. Nachbelichtung, sieht aus wie die Auslieferung), Vorschau-Auflösung/Samples aus `render.preview_*`, im zweiten Blender wie der finale Render (gleiche Fortschrittsanzeige). Ergebnis als **`<Artikelnummer>_<Revision>_Contact_Sheet.png` im Projektordner** (`naming.contact_sheet_file`, Name von Nathan; nicht in `Medien-Output`, jedes Mal überschrieben), Einzelbilder nur temporär; Anzeige automatisch in einem **eigenen Blender-Fenster** (Bildeditor, beim nächsten Lauf aktualisiert).
+  Fenster (in Blender mit Oberfläche erprobt, 04.12.2026): `screen.area_dupli` auf den 3D-View (neues Fenster mit genau einem Bereich, so groß wie der 3D-View; `wm.window_new` kopiert das ganze Layout, `screen.info_log_show` ist nur 900×580) → Bereich auf `IMAGE_EDITOR`, Bild setzen, `image.view_all(fit_view=True)` – klappt sofort, auch aus dem Timer (`temp_override`). Läuft schon ein Bildeditor mit dem Bild, wird nur `image.reload()` gemacht. Ende zu Ende mit der Vorlage: Knopf → Fenster in 7,6 s. Ein beim Speichern offenes Kontaktabzug-Fenster wird mit der Projektdatei gespeichert (harmlos). Layout: 4 Spalten, Kamera-Suffix in einem dunklen Band über jedem Bild (`blf.bind_imbuf` + `imbuf`, in 5.2 auch headless verfügbar), halbtransparente Pixel über Grau 0,5 (Grey-Renderings haben ≈ 900 solche Pixel, Film Transparent ist immer an).
+  Gemessen 922 (148 Teile, OptiX, 20 % = 800×450, 32 Samples): 8 Kameras 31 s, davon ≈ 3,3 s pro Bild Szenen-Synchronisation. Mit **`render.use_persistent_data = True`** 8,0 s (erstes Bild 3,7 s, dann 0,6 s); bei 10 % 1,8 s. Zusammensetzen 0,4 s. → Kontaktabzug mit persistenten Daten. Ende zu Ende (zweiter Blender inkl. Start und Laden, 922): **9,8 s** statt 33,3 s; beide Kontaktabzüge gleich bis auf max. 1/255 in 0,7 % der Pixel. Job-Schlüssel: `contact_sheet` (Zielpfad; Einzelbilder dann in einem temporären Ordner), `background` (nur dieser Hintergrund, unbekannter Name → Fehler), `persistent_data`. Für den finalen Render wäre dasselbe ≈ 32 × 3 s ≈ 1,5 min pro Produkt schneller – vorher prüfen, dass die Bilder identisch bleiben.
+  **Falle (11.12.2026):** Mit `use_persistent_data` übernimmt Cycles den **Wechsel des Hintergrunds** (Geometry-Nodes-Eingang `Socket_2`) zwischen zwei Bildern **nicht** – alle Bilder behalten den Hintergrund des ersten (z. B. Grey nach Transparent durchsichtig). Heute unkritisch: Kontaktabzug rendert nur Grey, der finale Render läuft ohne persistente Daten. Abhilfe erprobt: nach `set_background` **`cyclorama.update_tag()`** → Wechsel klappt; 922, alle 32 Bilder bei 25 %: 29,3 s → 15,5 s, Bilder gleich bis auf max. 7/255 an Einzelpixeln (Mittel 0,00). **Entscheidung Nathan (11.12.2026): noch in v0.1** – `render.set_background` ruft `cyclorama.update_tag()`, `render.persistent_data = true` (Konfig) gilt für jeden Job, der nichts anderes sagt (finaler Render, Stapel, Kontaktabzug); abschaltbar per Nutzer-Konfig. Gemessen bei 50 % mit 500 Samples (finale Qualität), alle 32 Bilder: 922-00003 358,6 s → 288,4 s, 931-00026 357,5 s → 249,9 s (≈ 20–30 % schneller – bei voller Qualität überwiegt das Rendern selbst), Bilder gleich bis auf max. 2/255 bzw. 4/255 an Einzelpixeln (Mittel 0,00). Geprüft: Stapel mit zwei Projekten in einem Prozess (931 → 922, 10 %) mit/ohne – je 64 Bilder, max. 4/255, Mittel 0,00 (kein „Erben“ zwischen Dateien). Test: Transparent → Grey → Transparent mit persistenten Daten, Grey überall deckend.
+- Unsere Pipeline reproduziert die Projektdateien: Produkt-Helligkeit unseres Renderings vs. Re-Rendering von Nathans Datei 0,399/0,402 (931) und 0,119/0,120 (922). Unterschied 922: Glare im Projekt Stärke 0,5/Größe 0,5 statt 0,1/0,3 in der Vorlage (hellerer Lichthof).
 - **Transparent mit Bodenschatten (optional, v0.1 als Experiment):** Cyclorama als Shadow Catcher (`is_shadow_catcher`) mit deckendem Material statt Index 4. Nathans früherer Versuch klappte nicht gut – vermutlich, weil Bodenschatten nur von den Hintergrundlichtern kommen (Light Linking, §4). Standard: aus.
+- **Stapel-Rendering (Entscheidungen Nathan, 11.12.2026):**
+  - **Auswahl:** Knopf „Stapel rendern …“ (eigener Kasten „Stapel“ im Panel) öffnet einen Dialog mit **allen Projektdateien** unter `paths.marketing_root`: `<Kategorie>/<Projektordner>/<blend_file>`, genau zwei Ebenen tief, Name passend zu `naming.blend_file` mit den Mustern für Artikelnummer und Revision (`project.find_projects`). Liste mit Häkchen und Suchfeld (UIList-Namensfilter, immer offen), rechts die Zahl der schon vorhandenen Bilder nach dem aktuellen Namensschema („12/32“, `project.image_count`). Nichts ist vorausgewählt.
+  - **Auch alte, von Hand gebaute Projekte** dürfen in den Stapel: Artikelnummer und Revision kommen aus dem **Dateinamen**, nicht aus der Szenen-Property. Stand 11.12.2026: 10 Projektdateien mit Namensschema, nur eine davon (931-00006 Z-99) mit dem Tool angelegt. Erprobt: 922-00003 und 921-00023 (von Hand) rendern mit `render_all` fehlerfrei (je 32 Bilder). Sie rendern aber deutlich langsamer (2 %, 4 Samples: 105 s bzw. 112 s statt 14 s), vermutlich wegen ihrer schweren Szenen: ≈ 3 s Synchronisation pro Bild. Ihre Bilder in `Medien-Output` werden ersetzt, mit unserer Nachbelichtung statt Photoshop. Alte Bilder mit anderem Namensschema bleiben liegen und zählen nicht mit.
+  - **Ein zweiter Blender für den ganzen Stapel:** `blender -b` ohne Datei, `job.main` öffnet die Projekte nacheinander (`wm.open_mainfile`, Dateien werden nie gespeichert) und ruft pro Projekt GPU-Setup, Overrides und `render_all` auf. Ein fehlerhaftes Projekt wird protokolliert (`project error: …`), der Stapel läuft weiter. Ein Prozess pro Projekt wäre robuster gegen Abstürze, kostet aber mehr Code; Fortsetzen geht mit „Vorhandene Bilder überspringen“ (`overwrite = false`).
+  - **Protokoll** `render.batch_log_file` im Nutzerordner der Extension (bei Tests im Temp-Ordner, `job.batch_folder`): `pid: …`, je Projekt `project [i/n] <datei>` und die `[i/n]`-Zeilen von `render_all`, am Ende `done: n projects, k images, f failed`. Die erste Zeile `pid:` schreibt jetzt jeder Job. `job.read_progress` liest daraus Projekt i von n, Dateiname und Fehlerzahl. Die Bildzählung beginnt pro Projekt bei 0, der Balken im Panel läuft über den ganzen Stapel.
+  - **Offenes Projekt:** Ist es im Stapel, wird es vorher gespeichert (wie beim Einzel-Render). Während des Stapels sind **Kontaktabzug** und Vorbereitung erlaubt, „Alle Bilder rendern“ und ein zweiter Stapel nicht. Umgekehrt kann während eines Einzel-Renders kein Stapel starten.
+  - **Blender schließen – wählbar beim Start** (Häkchen „Nach dem Schließen von Blender weiterrendern“, Standard aus): Ist das Häkchen aus, beendet ein `atexit`-Handler den Stapel beim Schließen. Mit Blender mit Oberfläche erprobt (`wm.quit_blender` → `atexit` läuft, zweiter Prozess beendet). Ist es an, rendert der Stapel weiter: Ein mit `subprocess.Popen` gestarteter Prozess überlebt das Ende des startenden Blender (erprobt). Beim nächsten Start liest das Panel das Protokoll, prüft die `pid` (Windows: `OpenProcess`/`GetExitCodeProcess` per `ctypes`, `job.process_alive`) und zeigt den laufenden Stapel wieder mit Fortschritt und Abbrechen. Abbrechen geht per `os.kill(pid, SIGTERM)` = `TerminateProcess`. Ein beendeter Stapel wird nach dem Neustart als letztes Ergebnis angezeigt („Stapel fertig: 3 von 3 Projekten“), ein unvollständiges Protokoll ohne laufenden Prozess als „abgebrochen“.
 
 ## 11. Blender-5.2-API-Fallstricke (mit bpy 5.2.3 verifiziert)
 
 - Geometry-Nodes-Modifier-Eingänge: **`mod.properties.inputs.Socket_2.value`** (lesen/schreiben). Das alte `mod["Socket_2"]` wirft „this type doesn't support IDProperties“. Für Robustheit Helper mit Fallback schreiben.
 - Compositor: `scene.compositing_node_group` (statt `scene.node_tree`); `Scene.use_nodes`/`Material.use_nodes` sind deprecated (Entfernung in 6.0).
 - `.blend` sind zstd-komprimiert; Header `BLENDER17-01v0500`/`v0502`.
+- Datenblöcke ohne Nutzer (z. B. ersetzte Materialien) werden beim Speichern **nicht** mitgeschrieben – nach dem Neuladen sind sie weg. Behalten nur mit `use_fake_user = True` (verifiziert 20.11.2026).
+- Neue Materialien haben automatisch einen Node Tree mit Principled BSDF; `Material.use_nodes` ist deprecated (Entfernung in 6.0).
+- Auch `blender -b` hat `context.window_manager.windows` (mit einem Fenster) – „ohne Oberfläche?“ daher mit **`bpy.app.background`** prüfen, nicht über die Fensterliste (verifiziert 04.12.2026).
+- Text in ein Bild schreiben geht ohne Zusatzbibliothek: `imbuf.load` → `with blf.bind_imbuf(0, buf): blf.draw_buffer(…)` → `imbuf.write`, auch headless (verifiziert 04.12.2026).
 - Blender 5.2 nutzt **Python 3.13**. `pip install bpy==5.2.3` (Python 3.13, venv) funktioniert für schnelle Tests ohne Blender-GUI (CPU-Cycles; OptiX dort nicht verfügbar).
 - `--factory-startup` lädt keine Nutzer-Extensions → für Import-Tests den STEP Importer explizit aktivieren: `addon_utils.enable("bl_ext.blender_org.step_importer", default_set=True)` (verifiziert; `default_set=True` ist nötig, §15). Das Repo der Extension wird auch mit `--factory-startup` gefunden.
 
@@ -220,7 +300,7 @@ Datei: „Checklist Product Catalog.xlsx“ (Pfad bei Nathan erfragen/konfigurie
 **Struktur** (Repo-Ordner heißt `dis-batch-render`; angelegt am 20.11.2026: Manifest, `core/config.py`, `core/importer.py`, `ui/panel.py` (Statusanzeige), `defaults.toml`, `tests/`; `assets/` und `wheels/` folgen mit Inhalt):
 ```
 dis-batch-render/
-├─ CLAUDE.md
+├─ .claude/                    # CLAUDE.md (Projektregeln für Claude Code), settings.json (Deny-Regeln)
 ├─ docs/DESIGN.md
 ├─ dis_render/                 # Blender-Extension
 │  ├─ blender_manifest.toml
@@ -230,9 +310,9 @@ dis-batch-render/
 │  │  ├─ placement.py  materials.py  render.py  sidecar.py
 │  ├─ ui/                      # Panels, Operatoren (Assistent)
 │  ├─ config/defaults.toml
+│  ├─ assets/                  # DIS_Materialbibliothek.blend (389 KiB, ohne Texturen; ausgeliefert mit der Extension)
 │  └─ wheels/                  # openpyxl, et_xmlfile
-├─ assets/                     # STUDIO_DIS.blend, DIS_Materialbibliothek.blend (klein, ohne Texturen)
-├─ tools/                      # Analyse-Skripte (vorhanden)
+├─ tools/                      # Analyse-/Bauskripte (build_material_library.py, contact_sheet.py …)
 └─ tests/                      # unittest, läuft in Blender: tests/run_tests.py
 ```
 **Tests:** Auf dem Entwicklungs-PC gibt es kein separates Python → alle Tests laufen mit Blenders Python (`blender -b --factory-startup --python-exit-code 1 --python tests/run_tests.py`). Tests mit lokalen Daten (Vorlage, STEP) werden übersprungen, wenn die Dateien fehlen; Pfade per Umgebungsvariable `DIS_TEST_*` (`tests/fixtures.py`).
@@ -243,12 +323,12 @@ dis-batch-render/
 
 ## 13. Offene Punkte / zu verifizieren
 
-1. ~~STEP Importer: Operator-ID, Optionen, Hintergrundmodus, Modulname, Cascadio~~ → erledigt, §15. Neu offen: Standard-Ausrichtung mit weiteren Projekten bestätigen (§15 „Ausrichtung“).
+1. ~~STEP Importer: Operator-ID, Optionen, Hintergrundmodus, Modulname, Cascadio~~ → erledigt, §15. ~~Standard-Ausrichtung mit weiteren Projekten bestätigen~~ → Praxistest 11.12.2026: produktabhängig, Dreh-Knöpfe; später Drehung pro Artikel im Sidecar (§15 „Praxistest“).
 2. Materialbibliothek: Entscheidung A/B (§8).
 3. Kalibrierung: Schlankheits-Schwellen, `w_max`, Draufsicht-Regel – am besten mit einem breiten Produkt (z. B. Slit System, Type M) testen.
 4. Shadow Catcher für Transparent (§10).
-5. Pfad zum Produktkatalog. (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
-6. Vorlage aufräumen (optional): doppelter/leerer Track-To, Test Monkey.
+5. ~~Pfad zum Produktkatalog~~ → §9 (Original auf Y:, Leserecht beantragt; Kopie unter `D:\Marketing`). (Blender-Pfad gefunden: `D:\blender-5.2.3-windows-x64\blender-5.2.3-windows-x64\blender.exe`, portable Installation; unter `C:\Program Files` liegt nur 4.5.)
+6. Vorlage aufräumen (optional): doppelter/leerer Track-To. (Test Monkey bleibt in der Vorlage, das Tool löscht ihn im Projekt.)
 
 ## 14. Analyse-Rohdaten
 
@@ -281,7 +361,7 @@ dis-batch-render/
 - 931-S7-09-00026_B-01-new: Produkt 0,36 × 0,42 × 0,39 m; `Target Cameras` Z 0,05 → 0,015; zusätzlich versteckte „Cut“-Objekte (Schnittansicht).
 
 ### Werkzeuge
-Die Skripte in `tools/` reproduzieren diese Analysen (Vorlage inspizieren, STEP-Farben auslesen, Zuordnung vergleichen, Ränder messen, STEP-Import untersuchen, Import-Ausrichtung bestimmen).
+Die Skripte in `tools/` reproduzieren diese Analysen (Vorlage inspizieren, STEP-Farben auslesen, Zuordnung vergleichen, Ränder messen, STEP-Import untersuchen, Import-Ausrichtung bestimmen, Kontaktabzug mit Randvergleich: `contact_sheet.py`, läuft komplett in Blender – im Gegensatz zu `measure_margins.py` ohne Pillow; Praxistest über alle STEP-Dateien: `field_test.py`).
 
 ## 15. STEP Importer (verifiziert 20.11.2026)
 
@@ -296,7 +376,7 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 | Operator-Option | Default | Bedeutung / Tool-Wert |
 |---|---|---|
 | `up_axis` | `Y` | `X/Y/Z/MINUS_*`; **Tool: `Z`** (siehe „Ausrichtung“) |
-| `rotation_deg` | `"0"` | Enum-**String** `-90/0/90/180`, Drehung um Z danach |
+| `rotation_deg` | `"0"` | Enum-**String** `-90/0/90/180`, Drehung um Z danach; **Tool: `"90"`** (siehe „Ausrichtung“) |
 | `scale` | 1,0 | Geometrie kommt bereits in Metern |
 | `placement` / `origin_offset` | `ORIGIN` / `KEEP` | `CENTERXY`, `CENTERXYZ`, `BOTTOM` möglich; Tool normiert selbst (§6) → `KEEP` |
 | `merge_objects` | False | bleibt aus (Materialien pro Teil) |
@@ -311,13 +391,20 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Objekte landen in der **aktiven Collection** → vor dem Import `OBJEKT` aktiv setzen (Wrapper macht das und stellt die vorherige wieder her).
 - Ein **Root-Empty**, benannt nach der Baugruppe (z. B. „931-S7-09-00026 - Faraday Cup, 30mm“), alle Teile direkt darunter. Die Baugruppen-Hierarchie kommt in beiden Testdateien **flach** an; `use_assembly_collections=True` erzeugt nur eine Unter-Collection für das Root-Empty → bringt nichts. Der Wrapper legt ein Root-Empty an, falls ein STEP mehrere Wurzeln liefert.
 - Teilenamen = SolidWorks-Produktnamen (`NodeNameFormat.PRODUCT_OR_INSTANCE`), z. B. „ISO 4762 - M2 x 14 - A4-70_default“, auch gedoppelt „ISO 2009 - M2 x 8 - A4-70_ISO 2009 - M2 x 8 - A4-70“; Mehrfachteile mit `.001` ….
+- Das Root-Empty hat `rotation_mode = 'QUATERNION'` (vom glTF-Import) → Änderungen an `rotation_euler` wirken **nicht**. Drehen über `root.matrix_world = Matrix.Rotation(…) @ root.matrix_world` oder `rotation_quaternion` – wichtig für die Dreh-Knöpfe (D14). Danach erneut normalisieren (`placement.normalize` ist idempotent, verifiziert 20.11.2026).
 - Custom Properties pro Mesh: `step_source_file` (Pfad) und `step_node_path` (Name ohne `.001`) → stabiler Teile-Schlüssel für Sidecar und Materialregeln.
 - Materialien `mat_0` … (eins pro STEP-Farbe, Base Color im Principled BSDF; Metallic/Roughness vom glTF-Default 1/1 auf 0/0,5 korrigiert). 931: 9 Materialien, 922: 1 (SolidWorks-Blaugrau).
 - Maßstab Meter, **keine UV-Maps** (bestätigt §8).
+- **Glättung:** `shade_smooth` macht *alle* Flächen weich, ohne Winkelgrenze, und setzt keine scharfen Kanten (Attribut `sharp_face` vorhanden, `sharp_edge` fehlt) → ebene Flächen wirken an Kanten verbeult (gesehen im ersten Projekt aus dem Panel, 04.12.2026). Der Importer bietet keine Winkel-Option. Nathans 931-Projekte haben dieselbe Tessellierung, aber `sharp_edge` auf allen Teilen: scharf ab **30°** (Blender-Standard „Shade Smooth by Angle“) – nachgeprüft: `mesh.set_sharp_from_angle(30°)` auf den frischen Import ergibt Kante für Kante dieselben scharfen Kanten (45 561/45 561). → Nach dem Import auf jedes Mesh `set_sharp_from_angle` mit `importer.sharp_edge_angle` (Konfig, 30°) anwenden; Datenblock-Methode, braucht keinen Kontext.
 - Es wird nur ein temporäres GLB geschrieben und gelöscht; nichts landet neben der STEP-Datei.
 - Dauer (BALANCED-Werte oben): 931 (2 MB STEP) 0,9 s, 48 k Dreiecke · 922 (29 MB) 6,4 s, 257 k Dreiecke.
 
 **Ausrichtung:** Der Importer-Default `up_axis = Y` passt **nicht** zu Nathans Projekten. `tools/detect_up_axis.py` importiert das STEP mit allen Achsen und vergleicht mit dem fertigen Projekt:
-- 931-S7-09-00026 (mit demselben Importer erstellt): **`Z` + Drehung 90°** reproduziert alle 12 eindeutig benannten Teile exakt (Lageabstand 0,0000); mit `Y` 0 von 12. Die Maße passen dazu (Z-Import × 4,5 = 0,36 × 0,42 × 0,39 m, §14).
-- 922-S7-09-00003 (älterer Import, andere Namen, ohne Stempel): Y/Z/−Y/−Z gleich gut (rotationssymmetrisch) → widerspricht nicht.
-→ Default `up_axis = "Z"`, `rotation_deg = "0"`; welche Seite nach vorn zeigt, bleibt pro Produkt (Kontaktabzug + Dreh-Knöpfe, D14). Mit weiteren fertigen Projekten bestätigen.
+- 931-S7-09-00026 (mit demselben Importer erstellt): **`Z` + Drehung 90°** reproduziert alle 12 eindeutig benannten Teile exakt (Lageabstand 0,0000); mit `Y` 0 von 12. Gegenprobe mit `rotation_deg = "90"` im Importer: `Z` ohne Zusatzdrehung 12/12 → `"90"` = +90° um Z (`"-90"` ergibt dieselben Maße, aber gespiegelte X/Y-Bereiche). Der Importer dreht die Teile, das Root-Empty bleibt unrotiert.
+- 922-S7-09-00003 (älterer Import, andere Namen, ohne Stempel): Die Hochachse ist egal (Y/Z/−Y/−Z gleich gut, symmetrisch um die dünne Achse), die Drehung um Z **nicht**: Im Projekt liegt die dünne Seite in Y (breite Seite zur Frontkamera, Side-Rendering nur 8 % breit), der Import mit `"0"` legt sie in X (0,07 × 0,24 × 0,24 m → Frontkamera sähe die Kante). Mit `"90"` passt es.
+- Nachgemessen 20.11.2026 (sichtbare Meshes in `OBJEKT`): 931 0,356 × 0,416 × 0,391 m, 922 0,424 × 0,123 × 0,424 m; Unterkante jeweils exakt auf dem Boden (−0,3125).
+→ Default **`up_axis = "Z"`, `rotation_deg = "90"`** (passt zu beiden Beispielprojekten). Welche Seite nach vorn zeigt, bleibt pro Produkt prüfbar (Kontaktabzug + Dreh-Knöpfe, D14). `tests/test_importer.py` prüft die Lage über Bounds statt Maße, damit auch ein falsches Vorzeichen auffällt.
+
+**Praxistest 11.12.2026 (`tools/field_test.py`, alle 28 STEP-Dateien unter `D:\Marketing`):** Import, Rahmung, Materialien und Rendern laufen bei **allen 28 ohne Fehler** (19–733 Teile, Import 1–31 s, Produkt 0,09–1,2 m). Ränder (aus Transparent gemessen) überall im Soll: Unterkante 7,5–10,5 %, Breite ≤ 61 %, mittig, nichts angeschnitten. Aussehen (Grey) passt zu Nathans Bildern aus dem neuen Studio; sehr helle flache Oberseiten in der Draufsicht sind auch bei Nathan so. Transparent-Belichtung automatisch +3,2 … +5,9 EV.
+- **Ausrichtung ist produktabhängig** – Z + 90° passt nicht überall. Gleich wie Nathans Projekt: 921-00001/2/11/24/25, 922-00001/2/3, 931-00026, 934-00001, 913. **Anders:** 922-00011 (Z 180° – Rückseite vorn, von vorn fast gleich; Lageabstand 0,0055), 922-00004 (L500, liegt quer – `detect_up_axis`: Z −90°, Geometrie exakt), 933-00016 (Z +90°, Lageabstand 0,014), 931-00020 (steht bei Nathan aufrecht, Hochachse X), 921-00023 (Draufsicht 180° gedreht), 943-00012 und die Slit-Systeme 932-00101/102 (Strahlachse nicht zur Kamera). Die Lage hängt davon ab, wie das Produkt in SolidWorks konstruiert wurde → **keine Import-Einstellung passt für alle**. v0.1: Kontaktabzug ansehen, Dreh-Knöpfe. Später: Drehung pro Artikel im Sidecar merken, damit eine neue Revision sie übernimmt (D13).
+- Materialien: STEP-Dateien ohne Farbe (933-00016 u. a.) → Fallback + Prüfliste wie geplant (Magnet bei Nathan blau). Test Bench RGA (kein Katalogprodukt): 34 unsichere Teile. ECRIS-Grundplatte war im alten Studio holzfarben (Poliigon-Holz), jetzt Stahl.

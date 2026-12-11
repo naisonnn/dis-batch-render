@@ -3,35 +3,51 @@
 # Machine-specific values (catalog path, …) do NOT go here but into the user config
 # (see dis_render/core/config.py). It only needs the keys that differ, e.g.
 #   [paths]
-#   catalog = "D:/…/Checklist Product Catalog.xlsx"
+#   catalog = ["Y:/…/Checklist Product Catalog.xlsx", "D:/Marketing/Checklist Product Catalog Copy.xlsx"]
 
 [paths]
 marketing_root = "D:/Marketing"
-template = "D:/Marketing/Vorlage Produktrendering/STUDIO_DIS.blend"
-material_library = ""  # central material .blend – pending decision A/B (docs/DESIGN.md §8)
-catalog = ""           # "Checklist Product Catalog.xlsx" – set per machine
-blender = ""           # empty = the running Blender (bpy.app.binary_path); for external batch runs
+template = "assets/STUDIO_DIS.blend"
+material_library = "assets/DIS_Materialbibliothek.blend"
+catalog = []                        # catalog files, the first readable one is used (original, then a copy) – set per machine
+blender = ""                        # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
 article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
 revision_pattern = '^[A-Z]-\d{2}$'
 category_folder_pattern = '^(\d{3})_'        # category folder found by article prefix, e.g. "931_"
 project_folder = "{article}_{revision}_{short_name}"
+short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: letters, digits, _ and -
 blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
+contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
+
+[catalog]
+# "Checklist Product Catalog.xlsx" (docs/DESIGN.md §9): columns are found by their header text
+sheet = "Tabelle1"
+header_rows = 2                     # row 1 "Product" over row 2 "Number", "Revision", …
+relevant_value = "yes"              # only rows with this in the column "relevant"; "" = all rows
+
+[catalog.columns]
+category = "Sub category"           # merged cells: filled in only in the first row of a category
+article = "Number"
+revision = "Revision"
+description = "Discription"         # sic
+relevant = "relevant for Marketing/Sales"
 
 [folders]
-output = "Medien-Output"   # finished images
-objects = "Objekt-Files"   # STEP, PDF
-sequences = "Render"       # image sequences for turntables (v0.3)
+output = "Medien-Output"            # finished images
+objects = "Objekt-Files"            # STEP, PDF
+sequences = "Render"                # image sequences for turntables (v0.3)
 
 [template]
-product_collection = "OBJEKT"        # light linking: object lights only illuminate this collection
+product_collection = "OBJEKT"       # light linking: object lights only illuminate this collection
 placeholder_objects = ["Test Monkey"]
-cyclorama = "Cylorama"               # sic
+cyclorama = "Cylorama"              # sic
 background_modifier = "GeometryNodes"
-background_socket = "Socket_2"       # Blender 5.2: mod.properties.inputs.Socket_2.value
-camera_target = "Target Cameras"     # never moved – framing only via zoom and shift
+background_socket = "Socket_2"      # Blender 5.2: mod.properties.inputs.Socket_2.value
+camera_target = "Target Cameras"    # never moved – framing only via zoom and shift
+background_spot_target = "Target Background Spot"   # moved for cameras with spot_follows
 
 # Order = order in contact sheet and render queue.
 # top_view: framed centred instead of the 9 % bottom rule.
@@ -44,11 +60,13 @@ enabled = true
 object = "Frontansicht links"
 suffix = "Front_Left"
 enabled = true
+spot_follows = true
 
 [[cameras]]
 object = "Frontansicht rechts"
 suffix = "Front_Right"
 enabled = true
+spot_follows = true
 
 [[cameras]]
 object = "Hauptkamera"
@@ -85,6 +103,8 @@ enabled = false   # does not fully cover the cyclorama
 [[backgrounds]]
 name = "Grey"
 index = 0
+post_exposure = 1.70                # EV on the finished image (replaces the Photoshop step, DESIGN.md §10)
+highlight_knee = 0.62               # above this (sRGB) highlights roll off towards white instead of clipping
 
 [[backgrounds]]
 name = "Bright"
@@ -93,30 +113,35 @@ index = 2
 [[backgrounds]]
 name = "Blue"
 index = 3
+post_exposure = 1.65
+highlight_knee = 0.62
 
 [[backgrounds]]
 name = "Transparent"
 index = 4
+auto_exposure = 0.54                # Blender exposure chosen so that the product's mean brightness (sRGB) reaches this
 
 [framing]
-target_size = 0.4            # largest product dimension after normalisation (m)
-bottom = 0.09                # lowest product point, fraction of image height (all but top view)
-height_min = 0.50            # product height for compact products …
-height_max = 0.80            # … up to this for slim, tall ones
-slenderness_low = 1.5        # height/width in the front view at or below → height_min
-slenderness_high = 3.0       # at or above → height_max, linear in between
-width_max = 0.60             # never wider than this fraction of the image width
-top_view_width_max = 0.60    # to calibrate with Nathan
+target_size = 0.4                   # largest product dimension after normalisation (m)
+bottom = 0.09                       # lowest product point, fraction of image height (all but top view)
+height_min = 0.50                   # product height for compact products …
+height_max = 0.80                   # … up to this for slim, tall ones
+slenderness_low = 1.5               # height/width in the front view at or below → height_min
+slenderness_high = 3.0              # at or above → height_max, linear in between
+width_max = 0.60                    # never wider than this fraction of the image width
+top_view_width_max = 0.60
 top_view_height_max = 0.80
+reference_camera = "Frontansicht"   # slenderness and top-view scale are measured in this view
+top_view_scale = 1.0                # top view width relative to the reference view (922-00003 had ≈ 1.3)
 
 [importer]
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)
 module = "bl_ext.blender_org.step_importer"
 operator = "import_scene.step"
-up_axis = "Z"                       # NOT the importer default "Y": Z reproduces Nathan's 931 project
-                                    # exactly (tools/detect_up_axis.py); 922 is symmetric, indifferent
-rotation_deg = "0"                  # enum string "-90"/"0"/"90"/"180"; front side is per product (D14)
+up_axis = "Z"                       # NOT the importer default "Y"
+rotation_deg = "90"                 # enum string "-90"/"0"/"90"/"180"; matches both example projects (DESIGN §15)
 scale = 1.0
+sharp_edge_angle = 30.0             # degrees: edges steeper than this stay sharp ("Shade Smooth by Angle")
 merge_objects = false
 use_assembly_collections = false    # hierarchy arrives flat anyway; keeps parts directly in OBJEKT
 skip_construction_geometry = false  # its name-prefix filters ("line", "arc", "axis", "cut" …) could drop real parts
@@ -134,11 +159,71 @@ cleanup_topology = false
 
 [materials]
 presets = ["Stainless Steel", "Stainless Steel.001", "Copper", "Copper Dark"]
-# The rule list follows with core/materials.py (reference: tools/rule_prototype.py).
+# for parts without a colour that no rule names (STEP file without colours)
+fallback = "Stainless Steel.001"
+# Material rules (docs/DESIGN.md §7): checked top to bottom for every material slot,
+# the first matching rule wins; no match = keep the original material.
+# All criteria a rule gives must hold:
+#   name        regex searched in the part name (Python syntax; (?i) = ignore case)
+#   hue         [from, to] in degrees, may wrap around 0 (e.g. [345, 20])
+#   saturation  [min, max] 0..1    value  [min, max] 0..1   (HSV of the linear Base Color)
+#   rgb         exact colour, ± tolerance per channel
+# material = a preset name, "keep" (leave the original) or "uncertain" (keep + mark in the UI)
+[[materials.rules]]
+id = "copper-name"
+name = '\b(Cu|Copper|Kupfer|OFHC)\b'
+material = "Copper"
+
+[[materials.rules]]
+id = "copper-colour"
+hue = [345, 20]
+saturation = [0.5, 1.0]
+value = [0.45, 1.0]
+material = "Copper"
+
+[[materials.rules]]
+id = "copper-dark-colour"
+hue = [345, 20]
+saturation = [0.4, 1.0]
+value = [0.0, 0.35]
+material = "Copper Dark"
+
+[[materials.rules]]
+id = "standard-part"
+name = '(?i)^(ISO|DIN|EN)\s?\d+|M\d+(\.\d+)?\s?x\s?\d+|KerbKonus|Threaded Insert|Helicoil|Screw|Schraube|Mutter|Washer|Scheibe|Name Plate|Typenschild|Feedthrough|(?<![a-z])(Contact|Pin|Nut|SMA|SHV)(?![a-z])'
+material = "Stainless Steel"
+
+[[materials.rules]]
+id = "own-part-or-insulator"
+name = '\d{3}-S7-\d{2}-\d{5}|(?i:Insulat|Isolat|Isolier)'
+material = "Stainless Steel.001"
+
+[[materials.rules]]
+id = "solidworks-default-colour"
+rgb = [0.591, 0.638, 0.855]
+tolerance = 0.02
+material = "Stainless Steel.001"
+
+[[materials.rules]]
+id = "white"
+saturation = [0.0, 0.3]
+value = [0.9, 1.0]
+material = "uncertain"
+
+[[materials.rules]]
+id = "grey"
+saturation = [0.0, 0.25]
+material = "Stainless Steel.001"
 
 [render]
 device_order = ["OPTIX", "CUDA", "CPU"]
 denoiser_order = ["OPTIX", "OPENIMAGEDENOISE"]
-preview_resolution_percent = 20   # contact sheet; to tune
-preview_samples = 32              # contact sheet; to tune
-overwrite_existing = false        # ask before overwriting renders
+preview_background = "Grey"         # contact sheet: looks like the delivered images
+preview_resolution_percent = 20     # contact sheet; to tune
+preview_samples = 32                # contact sheet; to tune
+overwrite_existing = true           # re-rendering replaces existing images
+persistent_data = true              # keep the scene in the renderer between images -> renders faster
+log_file = "render.log"             # progress of the render job, in the project folder
+job_file = "render_job.json"        # job description for the second Blender, in the project folder
+batch_log_file = "batch.log"        # progress of a batch, in the extension's user folder
+batch_job_file = "batch_job.json"   # project list of a batch for the second Blender, next to it

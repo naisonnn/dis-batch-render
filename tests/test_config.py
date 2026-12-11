@@ -23,9 +23,43 @@ class TestDefaults(unittest.TestCase):
         )
         self.assertEqual([c["suffix"] for c in cams if c.get("top_view")], ["Top"])
 
+    def test_spot_follows_only_the_side_shifted_front_cameras(self):
+        """Nathan, 04.12.2026: only for these two he moved the background spot (DESIGN §10)."""
+        self.assertEqual([c["suffix"] for c in self.cfg["cameras"] if c.get("spot_follows")],
+                         ["Front_Left", "Front_Right"])
+
     def test_backgrounds(self):
-        bgs = {b["name"]: b["index"] for b in self.cfg["backgrounds"]}
-        self.assertEqual(bgs, {"Grey": 0, "Bright": 2, "Blue": 3, "Transparent": 4})
+        bgs = self.cfg["backgrounds"]
+        # a list, not a dict: every [[backgrounds]] block adds an entry, duplicates must show up
+        self.assertEqual([(b["name"], b["index"]) for b in bgs],
+                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4)])
+
+    def test_background_exposure(self):
+        """Replaces Nathan's Photoshop step (DESIGN §10)."""
+        by_name = {b["name"]: b for b in self.cfg["backgrounds"]}
+        self.assertAlmostEqual(by_name["Grey"]["post_exposure"], 1.70)
+        self.assertAlmostEqual(by_name["Blue"]["post_exposure"], 1.65)
+        self.assertNotIn("post_exposure", by_name["Bright"])
+        self.assertAlmostEqual(by_name["Transparent"]["auto_exposure"], 0.54)
+
+    def test_highlight_knee(self):
+        """Highlights roll off like in Photoshop instead of clipping (DESIGN §10, 04.12.2026)."""
+        by_name = {b["name"]: b for b in self.cfg["backgrounds"]}
+        self.assertAlmostEqual(by_name["Grey"]["highlight_knee"], 0.62)
+        self.assertAlmostEqual(by_name["Blue"]["highlight_knee"], 0.62)
+        for b in self.cfg["backgrounds"]:                    # a knee only makes sense with post exposure
+            if "highlight_knee" in b:
+                self.assertIn("post_exposure", b, b["name"])
+                self.assertTrue(0.0 < b["highlight_knee"] <= 1.0, b["name"])
+
+    def test_overwrite_existing_by_default(self):
+        """Nathan, 27.11.2026: re-rendering replaces existing images unless told otherwise."""
+        self.assertIs(self.cfg["render"]["overwrite_existing"], True)
+
+    def test_persistent_data_by_default(self):
+        """Nathan, 11.12.2026: also for the final render and the batch (faster, same images,
+        DESIGN §10)."""
+        self.assertIs(self.cfg["render"]["persistent_data"], True)
 
     def test_patterns(self):
         n = self.cfg["naming"]
@@ -49,6 +83,29 @@ class TestDefaults(unittest.TestCase):
             "931-S7-09-00026_B-01_FaradayCup_30mm",
         )
         self.assertEqual(n["blend_file"].format(**ids), "922-S7-09-00003_B-01.blend")
+        self.assertEqual(n["contact_sheet_file"].format(**ids), "922-S7-09-00003_B-01_Contact_Sheet.png")
+
+    def test_contact_sheet_settings(self):
+        """Nathan, 04.12.2026: the contact sheet uses Grey (looks like the delivered images)."""
+        r = self.cfg["render"]
+        self.assertEqual(r["preview_background"], "Grey")
+        self.assertIn(r["preview_background"], [b["name"] for b in self.cfg["backgrounds"]])
+        self.assertTrue(1 <= r["preview_resolution_percent"] <= 100)
+        self.assertGreater(r["preview_samples"], 0)
+
+    def test_catalog(self):
+        """Paths per machine (original, then copy); columns by header text (DESIGN §9)."""
+        self.assertEqual(self.cfg["paths"]["catalog"], [])
+        c = self.cfg["catalog"]
+        self.assertEqual((c["sheet"], c["header_rows"], c["relevant_value"]), ("Tabelle1", 2, "yes"))
+        self.assertEqual(set(c["columns"]), {"category", "article", "revision", "description", "relevant"})
+        self.assertEqual(c["columns"]["description"], "Discription")                 # sic
+
+    def test_material_fallback(self):
+        """Nathan, 04.12.2026: parts without colour and rule get Stainless Steel.001 (+ check)."""
+        m = self.cfg["materials"]
+        self.assertEqual(m["fallback"], "Stainless Steel.001")
+        self.assertIn(m["fallback"], m["presets"])
 
 
 class TestOverrides(unittest.TestCase):
@@ -66,7 +123,7 @@ class TestOverrides(unittest.TestCase):
     def test_env_var(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "env.toml"
-            path.write_text('[paths]\ncatalog = "X:/catalog.xlsx"\n', encoding="utf-8")
+            path.write_text('[paths]\ncatalog = ["X:/catalog.xlsx"]\n', encoding="utf-8")
             old = os.environ.get(config.ENV_VAR)
             os.environ[config.ENV_VAR] = str(path)
             try:
@@ -76,7 +133,7 @@ class TestOverrides(unittest.TestCase):
                     del os.environ[config.ENV_VAR]
                 else:
                     os.environ[config.ENV_VAR] = old
-        self.assertEqual(cfg["paths"]["catalog"], "X:/catalog.xlsx")
+        self.assertEqual(cfg["paths"]["catalog"], ["X:/catalog.xlsx"])
 
 
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
@@ -91,6 +148,29 @@ class TestTemplateMatchesConfig(unittest.TestCase):
             objects = set(data_from.objects)
             collections = set(data_from.collections)
         t = cfg["template"]
-        for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"]]:
+        for name in [c["object"] for c in cfg["cameras"]] + [t["cyclorama"], t["camera_target"],
+                                                             t["background_spot_target"]]:
             self.assertIn(name, objects)
         self.assertIn(t["product_collection"], collections)
+
+    def test_reference_camera_is_an_enabled_camera(self):
+        cfg = config.load_config()
+        enabled = [c["object"] for c in cfg["cameras"] if c["enabled"] and not c.get("top_view")]
+        self.assertIn(cfg["framing"]["reference_camera"], enabled)
+
+
+class TestPackagePath(unittest.TestCase):
+    def test_relative_is_inside_the_add_on_folder(self):
+        path = config.package_path("assets/x.blend")
+        self.assertEqual(path, config.PACKAGE_DIR / "assets" / "x.blend")
+        self.assertEqual(config.PACKAGE_DIR.name, "dis_render")
+
+    def test_absolute_stays(self):
+        self.assertEqual(config.package_path("D:/somewhere/lib.blend"), Path("D:/somewhere/lib.blend"))
+
+    def test_default_template_exists(self):
+        """Shipped with the extension (D17); without it every template test would be skipped."""
+        self.assertTrue(config.package_path(config.load_config()["paths"]["template"]).is_file())
+
+    def test_default_material_library_exists(self):
+        self.assertTrue(config.package_path(config.load_config()["paths"]["material_library"]).is_file())

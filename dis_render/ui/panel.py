@@ -1,14 +1,24 @@
+"""N-panel "D.I.S Render" in the 3D viewport sidebar (key N): status of the STEP Importer,
+"Neues Projekt …", the turn buttons and the render section with progress bar, cancel and
+"Ordner öffnen". Only draws - the work is done by the operators in ui/operators.py
+(UI texts German)."""
+
+# === imports ===
+from pathlib import Path
+
 import bpy
 
 from ..core import config, importer
+from . import batch, material_check, operators
 
 
+# === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
 class DISRENDER_PT_main(bpy.types.Panel):
-    bl_label = "DIS Product Render Add-on"
+    bl_label = "D.I.S Product Render Add-on"
     bl_idname = "DISRENDER_PT_main"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
-    bl_category = "DIS Render"
+    bl_category = "D.I.S Render"
 
     def draw(self, context):
         layout = self.layout
@@ -18,7 +28,68 @@ class DISRENDER_PT_main(bpy.types.Panel):
         else:
             layout.label(text="STEP Importer fehlt", icon="ERROR")
             layout.label(text="Bitte unter Erweiterungen installieren.")
-        layout.label(text="Assistent folgt in v0.1.", icon="INFO")
+
+        # create new project button
+        layout.separator()
+        layout.operator("dis_render.new_project", text="Neues Projekt …", 
+                        icon="FILE_NEW")
+
+        # turn product
+        box = layout.box()
+        box.label(text="Produkt drehen", icon="ORIENTATION_GIMBAL")
+        for axis in ("X", "Y", "Z"):
+            row = box.row(align=True)
+            for degrees in (-90, 90):
+                op = row.operator("dis_render.turn_product", text=f"{axis} "
+                                                             f"{degrees:+d}°")
+                op.axis, op.degrees = axis, degrees
+
+        # material check: parts to check, selected part
+        todo = material_check.draw(layout, context)
+
+        # render button with progress bar and status messages
+        _render_box(layout, cfg, todo)
+        batch.draw(layout)
+
+
+# === render box: buttons, progress bar and status messages of the open project ===
+def _render_box(layout, cfg: dict, todo: int) -> None:
+    box = layout.box()
+    box.label(text="Rendern", icon="RENDER_STILL")
+    running, progress = operators.render_state()
+    sheet = operators.is_contact_sheet_job()
+    if running:
+        what = "Kontaktabzug: " if sheet else ""
+        if progress.total:
+            box.progress(factor=progress.done / progress.total, type="BAR",
+                         text=f"{what}{progress.done} von {progress.total} Bildern")
+        else:
+            box.progress(factor=0.0, type="BAR", text=f"{what}Vorbereitung …")
+        box.operator("dis_render.cancel_render", icon="CANCEL")
+        return
+    row = box.row(align=True)
+    row.operator("dis_render.contact_sheet", text="Kontaktabzug", icon="IMAGE_DATA")
+    row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
+    box.operator("dis_render.render", text="Alle Bilder rendern", 
+                 icon="RENDER_STILL")
+    if todo:
+        box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
+    if progress is None:
+        return
+    if progress.state == "done" and sheet:
+        box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
+    elif progress.state == "done":
+        box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
+        if bpy.data.filepath:
+            output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]
+            op = box.operator("wm.path_open", text="Ordner öffnen", 
+                              icon="FILE_FOLDER")
+            op.filepath = str(output)
+    elif progress.state == "cancelled":
+        box.label(text=f"Abgebrochen nach {progress.done} von {progress.total} "
+                  "Bildern", icon="CANCEL")
+    elif progress.state == "error":
+        box.label(text=f"Fehler: {progress.message}", icon="ERROR")
 
 
 _classes = (DISRENDER_PT_main,)
