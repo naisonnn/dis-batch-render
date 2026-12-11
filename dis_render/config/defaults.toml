@@ -222,6 +222,7 @@ preview_background = "Grey"         # contact sheet: looks like the delivered im
 preview_resolution_percent = 20     # contact sheet; to tune
 preview_samples = 32                # contact sheet; to tune
 overwrite_existing = true           # re-rendering replaces existing images
+persistent_data = true              # keep the scene in the renderer between images -> renders faster
 log_file = "render.log"             # progress of the render job, in the project folder
 job_file = "render_job.json"        # job description for the second Blender, in the project folder
 batch_log_file = "batch.log"        # progress of a batch, in the extension's user folder

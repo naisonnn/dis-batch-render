@@ -56,6 +56,11 @@ class TestDefaults(unittest.TestCase):
         """Nathan, 27.11.2026: re-rendering replaces existing images unless told otherwise."""
         self.assertIs(self.cfg["render"]["overwrite_existing"], True)
 
+    def test_persistent_data_by_default(self):
+        """Nathan, 11.12.2026: also for the final render and the batch (faster, same images,
+        DESIGN §10)."""
+        self.assertIs(self.cfg["render"]["persistent_data"], True)
+
     def test_patterns(self):
         n = self.cfg["naming"]
         for ok in ("931-S7-09-00026", "922-S7-10-00001"):

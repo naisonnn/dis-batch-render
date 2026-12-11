@@ -301,6 +301,21 @@ class TestRenderView(unittest.TestCase):
         self.assertLess(np.abs(exposed[..., :3] - expected).mean(), 2 / 255)
         self.assertGreater(exposed[..., :3].mean(), raw[..., :3].mean() + 0.05)
 
+    def test_background_switch_with_persistent_data(self):
+        """DESIGN §10: with persistent data Cycles kept the first background for every
+        image (Grey after Transparent came out transparent) until set_background tagged
+        the cyclorama for update."""
+        self.scene.render.use_persistent_data = True
+        try:
+            first, _ = self.render(self.backgrounds["Transparent"], "t1.png")
+            grey, _ = self.render(self.backgrounds["Grey"], "g.png")
+            again, _ = self.render(self.backgrounds["Transparent"], "t2.png")
+        finally:
+            self.scene.render.use_persistent_data = False
+        self.assertLess(first[..., 3].mean(), 0.5)
+        self.assertGreater(grey[..., 3].min(), 0.99)                     # opaque everywhere
+        self.assertLess(again[..., 3].mean(), 0.5)
+
     def test_exposure_parameter(self):
         transparent = self.backgrounds["Transparent"]
         dark, _ = self.render(transparent, "dark.png", exposure=0.0)

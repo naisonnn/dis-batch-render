@@ -44,8 +44,12 @@ def set_background(template: dict, backgrounds: list, name: str) -> None:
     index = next((b["index"] for b in backgrounds if b["name"] == name), None)
     if index is None:
         raise ValueError(f"Unknown background {name!r}")
-    mod = bpy.data.objects[template["cyclorama"]].modifiers[template["background_modifier"]]
+    cyclorama = bpy.data.objects[template["cyclorama"]]
+    mod = cyclorama.modifiers[template["background_modifier"]]
     getattr(mod.properties.inputs, template["background_socket"]).value = index
+    # with persistent data Cycles only re-reads objects tagged as changed - the new
+    # input value alone does not tag the cyclorama (docs/DESIGN.md §10)
+    cyclorama.update_tag()
 
 
 # === background spot: X at which it lies straight behind the product for a camera ===

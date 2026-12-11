@@ -136,7 +136,13 @@ class TestJobMainInProcess(unittest.TestCase):
         names = os.listdir(data["out_dir"])
         self.assertEqual(len(names), N_CAMERAS)
         self.assertTrue(all("_Bright_" in n for n in names))
-        self.assertFalse(bpy.context.scene.render.use_persistent_data)   # off unless the job asks
+        self.assertTrue(bpy.context.scene.render.use_persistent_data)    # default from the config
+
+    def test_persistent_data_off_when_the_job_says_so(self):
+        path, data = write_job(self.tmp.name, background="Bright", persistent_data=False)
+        job.main([path])
+        self.assertEqual(len(os.listdir(data["out_dir"])), N_CAMERAS)
+        self.assertFalse(bpy.context.scene.render.use_persistent_data)
 
     def test_unknown_background_is_an_error(self):
         path, data = write_job(self.tmp.name, **contact_sheet_fields(self.tmp.name, background="Pink"))

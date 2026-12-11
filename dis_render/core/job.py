@@ -43,8 +43,9 @@ def _setup(scene: bpy.types.Scene, cfg: dict, job: dict, log) -> None:
         scene.render.resolution_percentage = job["resolution_percent"]
     if "samples" in job:
         scene.cycles.samples = job["samples"]
-    # keep the scene in the renderer between images: much faster previews
-    scene.render.use_persistent_data = job.get("persistent_data", False)
+    # keep the scene in the renderer between images: much faster (docs/DESIGN.md §10)
+    scene.render.use_persistent_data = job.get("persistent_data",
+                                               cfg["render"]["persistent_data"])
 
 
 # === batch: open the project files one after another and render each ===
