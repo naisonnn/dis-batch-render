@@ -38,6 +38,7 @@ def parse_args():
     p.add_argument("--percent", type=int, default=10)
     p.add_argument("--samples", type=int, default=32)
     p.add_argument("--no-materials", action="store_true", help="keep the STEP colours")
+    p.add_argument("--resolution", help="image size WxH instead of the template's, e.g. 2250x2250")
     return p.parse_args(argv)
 
 
@@ -119,6 +120,8 @@ def main():
     project.remove_placeholders(cfg["template"]["placeholder_objects"])
     objekt = bpy.data.collections[cfg["template"]["product_collection"]]
     res = importer.import_step(args.step, cfg["importer"], collection=objekt)
+    if args.resolution:
+        scene.render.resolution_x, scene.render.resolution_y = map(int, args.resolution.split("x"))
     floor_z = placement.floor_height(bpy.data.objects[cfg["template"]["cyclorama"]])
     factor = placement.normalize(res.root, floor_z, cfg["framing"]["target_size"])
     shares = placement.frame_all(res.root, scene, cfg["cameras"], cfg["framing"])

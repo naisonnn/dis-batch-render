@@ -5,6 +5,8 @@ backgrounds (docs/DESIGN.md §10). Meant to run in a separate background Blender
 import os
 import tempfile
 
+from fractions import Fraction
+
 import bpy
 import numpy as np
 
@@ -180,6 +182,46 @@ def render_view(scene: bpy.types.Scene, camera: bpy.types.Object, template: dict
         result.save_render(filepath=path, scene=scene)
 
 
+# === image format of the project: aspect ratio + long edge = render resolution ===
+def find_format(formats: list, width: int, height: int) -> dict | None:
+    """The entry of cfg["output"]["formats"] whose ratio matches width x height, or 
+    None (a resolution set by hand)."""
+    for fmt in formats:
+        w, h = fmt["ratio"]
+        if abs(width / height - w / h) < 0.005:
+            return fmt
+    return None
+
+
+def format_size(fmt: dict, long_edge: int) -> tuple[int, int]:
+    """(width, height) in pixels: the long edge is the width (landscape or square)."""
+    w, h = fmt["ratio"]
+    if w < h:
+        raise ValueError(f"Format {fmt['name']}: framing needs width >= height")
+    return long_edge, round(long_edge * h / w)
+
+
+def set_format(scene: bpy.types.Scene, fmt: dict, long_edge: int) -> None:
+    """Set the render resolution. Frame the cameras again afterwards
+    (pipeline.reframe) - the shifts depend on the aspect ratio."""
+    scene.render.resolution_x, scene.render.resolution_y = format_size(fmt, long_edge)
+
+
+def format_suffix(scene: bpy.types.Scene, formats: list) -> str:
+    """File name suffix of the scene's format; for a resolution set by hand its aspect
+    ratio, reduced and rounded to at most two digits each, e.g. 1001 x 800 -> "_5x4"."""
+    x, y = scene.render.resolution_x, scene.render.resolution_y
+    fmt = find_format(formats, x, y)
+    if fmt:
+        return fmt["suffix"]
+    ratio = Fraction(x, y)
+    max_denominator = 99
+    while max_denominator > 1 and ratio.limit_denominator(max_denominator).numerator > 99:
+        max_denominator -= 1            # wide formats: the numerator must fit too
+    ratio = ratio.limit_denominator(max_denominator)
+    return f"_{ratio.numerator}x{ratio.denominator}"
+
+
 # === render every enabled camera with every background ===
 def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str, 
                revision: str, overwrite: bool = True, log=print) -> list[str]:
@@ -196,6 +238,7 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
     spot_x = spot.location.x        # position in the file, kept for all other cameras
     saved = (scene.camera, scene.view_settings.exposure)
     written = []
+    suffix = format_suffix(scene, cfg["output"]["formats"])
     try:
         exposures = {}
         for b in cfg["backgrounds"]:
@@ -206,7 +249,7 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
                 log(f"{b['name']}: exposure {exposures[b['name']]:+.2f} EV")
         for i, (cam_cfg, b) in enumerate(jobs, start=1):
             name = project.render_file_name(cfg["naming"], article, revision,
-                                            b["name"], cam_cfg["suffix"])
+                                            b["name"], cam_cfg["suffix"], suffix)
             path = os.path.join(out_dir, name)
             if os.path.exists(path) and not overwrite:
                 log(f"[{i}/{len(jobs)}] exists, skipped: {name}")

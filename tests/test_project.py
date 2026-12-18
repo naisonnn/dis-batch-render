@@ -74,13 +74,19 @@ class TestRemovePlaceholdersSharedData(unittest.TestCase):
 
 class TestRenderFileName(unittest.TestCase):
     def test_scheme_from_config(self):
-        self.assertEqual(project.render_file_name(CFG["naming"], "922-S7-09-00003", "B-01", "Blue", "Front"),
+        self.assertEqual(project.render_file_name(CFG["naming"], "922-S7-09-00003", "B-01", "Blue", "Front", ""),
                          "922-S7-09-00003_B-01_Blue_Front.png")          # CLAUDE.md convention
 
     def test_follows_a_changed_scheme(self):
         naming = {"render_file": "{camera}-{background}-{article}.png"}
-        self.assertEqual(project.render_file_name(naming, "931-S7-09-00026", "B-01", "Grey", "ISO_Left"),
+        self.assertEqual(project.render_file_name(naming, "931-S7-09-00026", "B-01", "Grey", "ISO_Left", ""),
                          "ISO_Left-Grey-931-S7-09-00026.png")
+
+    def test_format_suffix(self):
+        """Nathan, 18.12.2026: 1:1 images next to the 16:9 ones get a suffix."""
+        self.assertEqual(project.render_file_name(CFG["naming"], "922-S7-09-00003", "B-01", "Blue",
+                                                  "Front", "_1x1"),
+                         "922-S7-09-00003_B-01_Blue_Front_1x1.png")
 
 
 class TestCheckIds(unittest.TestCase):
@@ -144,6 +150,10 @@ class TestRenderFileNames(unittest.TestCase):
         self.assertEqual(names[:2], ["931-S7-09-00026_B-01_Grey_Front.png",     # render order:
                                      "931-S7-09-00026_B-01_Bright_Front.png"])  # camera, then background
         self.assertFalse(any("_Back.png" in name for name in names))          # disabled camera
+
+    def test_format_suffix_on_every_name(self):
+        names = project.render_file_names(CFG, "931-S7-09-00026", "B-01", "_1x1")
+        self.assertTrue(all(name.endswith("_1x1.png") for name in names))
 
 
 class TestFindProjects(unittest.TestCase):

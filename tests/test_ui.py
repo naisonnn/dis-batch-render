@@ -29,6 +29,70 @@ class TestRegistration(unittest.TestCase):
         self.assertFalse(hasattr(bpy.types, "DISRENDER_PT_main"))
 
 
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestOutputFormat(unittest.TestCase):
+    """Box "Bildformat" (Nathan, 18.12.2026): format menu and long edge as scene properties;
+    the template's Test Monkey stands in for the product."""
+
+    def setUp(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        dis_render.register()
+        self.scene = bpy.context.scene
+        self.camera = self.scene.objects["Frontansicht"]
+
+    def tearDown(self):
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+
+    def resolution(self):
+        return self.scene.render.resolution_x, self.scene.render.resolution_y
+
+    def test_reads_the_template(self):
+        self.assertEqual(self.scene.dis_render_format, "16:9")
+        self.assertEqual(self.scene.dis_render_long_edge, 4000)
+
+    def test_square_frames_the_cameras_again(self):
+        cfg = config.get()
+        pipeline.reframe(cfg, pipeline.product_root(cfg))
+        wide = self.camera.data.shift_y, self.camera.data.lens
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (4000, 4000))
+        square = self.camera.data.shift_y, self.camera.data.lens
+        self.assertNotAlmostEqual(square[1], wide[1], places=3)
+        pipeline.reframe(cfg, pipeline.product_root(cfg))       # already framed for 1:1
+        self.assertAlmostEqual(self.camera.data.shift_y, square[0], places=6)
+        self.assertAlmostEqual(self.camera.data.lens, square[1], places=4)
+        self.scene.dis_render_format = "16:9"
+        self.assertAlmostEqual(self.camera.data.lens, wide[1], places=4)
+
+    def test_long_edge_keeps_the_format(self):
+        self.scene.dis_render_long_edge = 3000
+        self.assertEqual(self.resolution(), (3000, 1688))
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (3000, 3000))
+
+    def test_without_product(self):
+        for obj in list(bpy.data.collections[config.get()["template"]["product_collection"]].objects):
+            bpy.data.objects.remove(obj)
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (4000, 4000))
+
+    def test_resolution_set_by_hand(self):
+        self.scene.render.resolution_x, self.scene.render.resolution_y = 1000, 800
+        self.assertEqual(self.scene.dis_render_long_edge, 1000)
+        self.scene.dis_render_long_edge = 2000
+        self.assertEqual(self.resolution(), (2000, 1600))
+
+    def test_box_texts(self):
+        from unittest import mock
+        from dis_render.ui import output_format
+        self.scene.dis_render_format = "1:1"
+        layout = mock.MagicMock()
+        output_format.draw(layout, bpy.context)
+        texts = [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+        self.assertEqual(texts, ["Bildformat", "4000 × 4000 Pixel"])
+
+
 class TestImageWindow(unittest.TestCase):
     def test_without_windows(self):
         """Background Blender has no user interface: nothing to show, no error, no image loaded."""
@@ -95,6 +159,11 @@ class TestPanelTexts(unittest.TestCase):
         self.assertIn("Kontaktabzug fertig", texts)
         self.assertNotIn("Ordner öffnen", texts)
         self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+    def test_format_box_once_after_the_turn_buttons(self):
+        texts = self.texts(False, "", 0, 0)
+        self.assertEqual(texts.count("Bildformat"), 1)
+        self.assertEqual(texts.index("Bildformat"), texts.index("Produkt drehen") + 7)
 
     def test_batch_box_also_while_rendering(self):
         self.assertIn("Stapel rendern …", self.texts(False, "done", 32, 32))

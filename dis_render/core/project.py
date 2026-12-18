@@ -38,11 +38,13 @@ def remove_placeholders(names: list[str]) -> list[str]:
 
 # === file name of a final render ===
 def render_file_name(naming: dict, article: str, revision: str, background: str,
-                     camera: str) -> str:
+                     camera: str, format_suffix: str) -> str:
     """Name from cfg["naming"]["render_file"]; background and camera are the configured
-    background name and camera suffix."""
+    background name and camera suffix, format_suffix the suffix of the image format
+    (cfg["output"]["formats"], "" for the template's 16:9 landscape)."""
     return naming["render_file"].format(article=article, revision=revision, 
-                                        background=background, camera=camera)
+                                        background=background, camera=camera,
+                                        format=format_suffix)
 
 
 # === article number, revision, short name stored in the project file ===
@@ -139,9 +141,11 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
 
 
 # === file names of all final images of a product ===
-def render_file_names(cfg: dict, article: str, revision: str) -> list[str]:
+def render_file_names(cfg: dict, article: str, revision: str,
+                      format_suffix: str = "") -> list[str]:
     """Every enabled camera x every background, in render order."""
-    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"])
+    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"],
+                             format_suffix)
             for c in cfg["cameras"] if c["enabled"] for b in cfg["backgrounds"]]
 
 
