@@ -93,6 +93,71 @@ class TestOutputFormat(unittest.TestCase):
         self.assertEqual(texts, ["Bildformat", "4000 × 4000 Pixel"])
 
 
+class TestCutBox(unittest.TestCase):
+    """Box "Schnitt" (Nathan, 21.12.2026): shape, side and camera as scene properties,
+    "Schnitt zeigen" in the viewport; the template's Test Monkey is the product."""
+
+    def setUp(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        dis_render.register()
+        from dis_render.core import cut
+        self.cut, self.scene, self.cfg = cut, bpy.context.scene, config.get()
+
+    def tearDown(self):
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+
+    def test_choosing_stores_the_cut(self):
+        self.assertEqual(self.scene.dis_render_cut_shape, "none")
+        self.assertFalse(bpy.ops.dis_render.show_cut.poll())       # nothing to show
+        self.scene.dis_render_cut_shape = "half"
+        self.assertEqual(self.cut.read(self.scene), {"shape": "half", "side": "left", "camera": "ISO_Left"})
+        self.scene.dis_render_cut_side = "right"                   # the camera follows the side
+        self.assertEqual(self.cut.read(self.scene)["camera"], "ISO_Right")
+        self.scene.dis_render_cut_camera = "Front_Top"
+        self.scene.dis_render_cut_shape = "quarter"                # keeps side and camera
+        self.assertEqual(self.cut.read(self.scene), {"shape": "quarter", "side": "right", "camera": "Front_Top"})
+        self.assertEqual((self.scene.dis_render_cut_side, self.scene.dis_render_cut_camera), ("right", "Front_Top"))
+        self.assertFalse(self.cut.is_shown(self.cfg))              # only stored
+
+    def test_show_and_change_while_shown(self):
+        self.scene.dis_render_cut_shape = "half"
+        self.assertEqual(bpy.ops.dis_render.show_cut(), {"FINISHED"})
+        cutter = bpy.data.objects[self.cfg["cut"]["cutter_object"]]
+        left = cutter.location.x
+        self.scene.dis_render_cut_side = "right"                   # shown anew
+        cutter = bpy.data.objects[self.cfg["cut"]["cutter_object"]]
+        self.assertGreater(cutter.location.x, left)
+        bpy.ops.dis_render.show_cut()                              # second click hides it
+        self.assertFalse(self.cut.is_shown(self.cfg))
+        bpy.ops.dis_render.show_cut()
+        self.scene.dis_render_cut_shape = "none"                   # no cut: gone and forgotten
+        self.assertFalse(self.cut.is_shown(self.cfg))
+        self.assertIsNone(self.cut.read(self.scene))
+
+    def test_turning_keeps_the_cut_shown(self):
+        self.scene.dis_render_cut_shape = "half"
+        bpy.ops.dis_render.show_cut()
+        self.assertEqual(bpy.ops.dis_render.turn_product(axis="Z", degrees=90), {"FINISHED"})
+        self.assertTrue(self.cut.is_shown(self.cfg))
+        meshes = [o for o in bpy.data.collections[self.cfg["template"]["product_collection"]].all_objects
+                  if o.type == "MESH"]
+        self.assertTrue(all(o.modifiers.get(self.cfg["cut"]["modifier"]) for o in meshes))
+
+    def test_box_texts(self):
+        from unittest import mock
+        from dis_render.ui import cut_box
+        def texts():
+            layout = mock.MagicMock()
+            cut_box.draw(layout, bpy.context)
+            return [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+        self.assertEqual(texts(), ["Schnitt"])
+        self.scene.dis_render_cut_shape = "half"
+        self.assertEqual(texts(), ["Schnitt", "Kamera", "Schnitt zeigen"])
+        bpy.ops.dis_render.show_cut()
+        self.assertEqual(texts()[-1], "Schnitt ausblenden")
+
+
 class TestImageWindow(unittest.TestCase):
     def test_without_windows(self):
         """Background Blender has no user interface: nothing to show, no error, no image loaded."""
@@ -164,6 +229,18 @@ class TestPanelTexts(unittest.TestCase):
         texts = self.texts(False, "", 0, 0)
         self.assertEqual(texts.count("Bildformat"), 1)
         self.assertEqual(texts.index("Bildformat"), texts.index("Produkt drehen") + 7)
+
+    def test_cut_render_button_only_with_a_cut(self):
+        from dis_render.core import cut
+        scene = bpy.context.scene
+        self.assertNotIn("Schnitt rendern", self.texts(False, "", 0, 0))
+        cut.store(scene, cut.settings_for(config.get()["cut"], "half", "left"))
+        try:
+            texts = self.texts(False, "", 0, 0)
+        finally:
+            cut.store(scene, None)
+        self.assertIn("Schnitt rendern", texts)
+        self.assertEqual(texts.index("Schnitt"), texts.index("Bildformat") + 2)
 
     def test_batch_box_also_while_rendering(self):
         self.assertIn("Stapel rendern …", self.texts(False, "done", 32, 32))
@@ -519,6 +596,7 @@ class TestNewProjectOperator(unittest.TestCase):
                                           key=lambda o: o.name)[0])
         bpy.ops.dis_render.set_material(part=part, slot=0, material="Copper Dark")
         bpy.context.scene.dis_render_format = "1:1"
+        bpy.context.scene.dis_render_cut_shape = "quarter"
         bpy.ops.wm.save_mainfile()
         saved = sidecar.read(sidecar.path_for(cfg, self.blend.parent, "931-S7-09-00026", "B-01"))
         self.assertEqual(saved["resolution"], [4000, 4000])
@@ -534,6 +612,7 @@ class TestNewProjectOperator(unittest.TestCase):
         objs = materials.part_objects(root.children_recursive, part)
         self.assertEqual({o.material_slots[0].material.name for o in objs}, {"Copper Dark"})
         self.assertNotIn(part, materials.to_check(root.children_recursive))
+        self.assertEqual(scene.dis_render_cut_shape, "quarter")
         c01 = sidecar.path_for(cfg, Path(bpy.data.filepath).parent, "931-S7-09-00026", "C-01")
         self.assertEqual(sidecar.read(c01)["materials"], {part: {"0": "Copper Dark"}})
 
@@ -544,6 +623,7 @@ class TestNewProjectOperator(unittest.TestCase):
         bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 4000, 4000
         self.assertEqual(ops._taken_text(sidecar.Taken(format=True, orientation=True, materials=3)),
                          "Format 4000 × 4000, Drehung, 3 Materialien")
+        self.assertEqual(ops._taken_text(sidecar.Taken(cut=True)), "Schnitt")
 
     def test_existing_project_needs_the_checkbox(self):
         self.run_op()
@@ -666,6 +746,16 @@ class TestRenderOperators(unittest.TestCase):
         self.assertEqual(len(list(self.paths.output.iterdir())), n)
         self.assertTrue(bpy.ops.dis_render.render.poll())           # can render again
 
+    def test_cut_only(self):
+        """Nathan, 21.12.2026: "Schnitt rendern" makes only the cut views."""
+        bpy.context.scene.dis_render_cut_shape = "half"
+        n = len(config.get()["backgrounds"])
+        self.assertEqual(bpy.ops.dis_render.render(cut_only=True), {"FINISHED"})
+        p = self.watch()
+        self.assertEqual((p.state, p.done, p.total), ("done", n, n))
+        self.assertEqual([f.name for f in self.paths.output.iterdir()], ["Cut"])
+        self.assertEqual(len(list((self.paths.output / "Cut").iterdir())), n)
+
     def test_contact_sheet(self):
         """Nathan, 04.12.2026: Grey, all cameras, one PNG in the project folder."""
         ops = dis_render.ui.operators
@@ -742,7 +832,12 @@ class TestBatchOperators(unittest.TestCase):
         dis_render.unregister()
         self.batch._batch.update(self.saved)
         bpy.ops.wm.read_homefile(use_empty=True)
-        self.tmp.cleanup()
+        for _ in range(20):         # Windows: a stopped Blender may hold its last image a moment
+            try:
+                self.tmp.cleanup()
+                break
+            except PermissionError:
+                time.sleep(0.5)
 
     def start(self, rows=None, **options):
         self.assertEqual(bpy.ops.dis_render.batch_render(projects=rows or [self.row], **options), {"FINISHED"})

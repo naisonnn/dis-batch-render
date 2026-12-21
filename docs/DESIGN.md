@@ -36,7 +36,7 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 - Läuft auf Nathans PC und ggf. Kollegen-PCs (RTX, OptiX).
 
 ### v0.2
-- **Schnittansichten** („Cut“; heute manuell mit Boolean-„Cut Object“, Ausgabe z. B. in `Medien-Output/Cut_Top_Right/…_Cut.png`).
+- **Schnittansichten** („Cut“; bisher manuell mit Boolean-„Cut Object“, Ausgabe z. B. in `Medien-Output/Cut_Top_Right/…_Cut.png`) → umgesetzt in v0.2, §16.
 
 ### v0.3
 - **Turntables**: Vorlage hat bereits Frames 1–300 @ 60 fps (= 5 s). Bildsequenz nach `Render/`, MP4 nach `Medien-Output/` (bisherige Beispiele: `…-Rotation.mp4`).
@@ -68,6 +68,7 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 | D15 | **Privates Git-Repo (GitHub)**; CAD-Daten, Renderings und Texturen bleiben draußen | Versionierung/Verteilung; STEP/PDF/PNG vertraulich und groß; Poliigon-Lizenz + Größe. |
 | D16 | Konventionen: Code, Bezeichner, Commits **Englisch**; UI-Texte **Deutsch**; Kommunikation mit Nathan Deutsch | Nutzer sind deutschsprachig; Code bleibt international lesbar. (Annahme – änderbar.) **Fehlermeldungen** (Nathan, 21.12.2026): Texte, die ein Nutzer auslösen kann, stehen deutsch direkt im `raise` in `core` – mit Beispiel statt Regex (`naming.article_example` usw., ein Test prüft, dass die Beispiele zu den Mustern passen), Namen in „…“, Listen per `", ".join`. Reine Entwicklerfehler (Vorlage/Code kaputt) bleiben englisch. `job.error_text`: `ValueError`/`OSError`/`RuntimeError` = eigene Meldung, wird so angezeigt; alles andere mit Typ („KeyError: 'revision'“). Deshalb fehlende Presets als `ValueError`, nicht `KeyError` (dessen `str()` setzt Hochkommas). „Neues Projekt …“ fängt jeden Fehler ab (Meldung + Traceback in der Systemkonsole), „Material wählen“ eine unvollständige Bibliothek. Render-Log: erst der Traceback, als letzte Zeile `error: <Text>` – das Panel zeigt nur den Text; Stapel: `project error: <Text>`. |
 | D17 | **Projekt aus beliebiger Blender-Datei starten** (auch „Neu“); das Tool lädt die Studio-Vorlage selbst, speichert sie sofort als Projektdatei und arbeitet erst dann weiter. Vorlage wird **mit der Extension ausgeliefert** (`dis_render/assets/STUDIO_DIS.blend`, Konfig `paths.template` relativ zum Add-on-Ordner, per `config.toml` überschreibbar) (Nathan, 27.11.2026) | Unabhängig vom Pfad `D:MarketingVorlage Produktrendering`; Kollegen haben nach Installation alles. Studio (Lichter + Light Linking, Cylorama, Kameras, Compositor, Render-Einstellungen) nicht per Code nachbauen oder appenden (Szene-/Welt-/Compositor-Einstellungen lassen sich nicht sauber anhängen, Namenskonflikte). |
+| D18 | **Schnittansicht als nicht-destruktiver Boolean auf jedem Teil**, ein gemeinsamer Schneidekasten; Halb- oder Viertelschnitt pro Projekt, eine Kamera × alle Hintergründe, Ausgabe `Medien-Output/Cut/` (Nathan, 21.12.2026; §16) | Kein Duplikat des Produkts in der Datei (Nathan baute bisher eine versteckte „… Cut“-Kopie mit angewendetem Boolean); Schnitt folgt Drehung und Neu-Import von selbst; Schnittflächen behalten das Teilematerial. |
 
 ## 4. Verifizierte Fakten: `STUDIO_DIS.blend`
 
@@ -305,6 +306,7 @@ Aufbau (Kopie vom 11.12.2026 untersucht):
 - Auch `blender -b` hat `context.window_manager.windows` (mit einem Fenster) – „ohne Oberfläche?“ daher mit **`bpy.app.background`** prüfen, nicht über die Fensterliste (verifiziert 04.12.2026).
 - Text in ein Bild schreiben geht ohne Zusatzbibliothek: `imbuf.load` → `with blf.bind_imbuf(0, buf): blf.draw_buffer(…)` → `imbuf.write`, auch headless (verifiziert 04.12.2026).
 - Blender 5.2 nutzt **Python 3.13**. `pip install bpy==5.2.3` (Python 3.13, venv) funktioniert für schnelle Tests ohne Blender-GUI (CPU-Cycles; OptiX dort nicht verfügbar).
+- **Persistent Data und Modifier:** Cycles mit `render.use_persistent_data` merkt es, wenn ein Modifier **hinzugefügt oder entfernt** wird, aber **nicht**, wenn bei einem vorhandenen nur `show_render` umgeschaltet wird – das Bild bleibt dann ungeschnitten (verifiziert 21.12.2026, §16). Gleiches Muster wie beim Hintergrundwechsel (§10).
 - `--factory-startup` lädt keine Nutzer-Extensions → für Import-Tests den STEP Importer explizit aktivieren: `addon_utils.enable("bl_ext.blender_org.step_importer", default_set=True)` (verifiziert; `default_set=True` ist nötig, §15). Das Repo der Extension wird auch mit `--factory-startup` gefunden.
 
 ## 12. Repository
@@ -319,7 +321,7 @@ dis-batch-render/
 │  ├─ __init__.py              # register/unregister
 │  ├─ core/                    # bpy-Logik ohne UI
 │  │  ├─ config.py  catalog.py  project.py  importer.py
-│  │  ├─ placement.py  materials.py  render.py  sidecar.py
+│  │  ├─ placement.py  materials.py  render.py  sidecar.py  cut.py
 │  ├─ ui/                      # Panels, Operatoren (Assistent)
 │  ├─ config/defaults.toml
 │  ├─ assets/                  # DIS_Materialbibliothek.blend (389 KiB, ohne Texturen; ausgeliefert mit der Extension)
@@ -422,3 +424,35 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Materialien: STEP-Dateien ohne Farbe (933-00016 u. a.) → Fallback + Prüfliste wie geplant (Magnet bei Nathan blau). Test Bench RGA (kein Katalogprodukt): 34 unsichere Teile. ECRIS-Grundplatte war im alten Studio holzfarben (Poliigon-Holz), jetzt Stahl.
 
 **Praxistest 21.12.2026 (Release v0.1.1: Bildformat, Sidecar, deutsche Meldungen):** wieder alle 28 ohne Fehler; Teile, Materialverteilung, unsichere Teile, Transparent-Belichtung und Rahmungsprüfung **identisch** mit dem Lauf vom 11.12.2026, keine Auffälligkeiten. 298 Tests grün, Extension validiert, Zip 905 KB.
+
+## 16. Schnittansichten (v0.2, 21.12.2026)
+
+**Wie Nathan sie bisher gebaut hat** (`tools`-Probe auf drei Projekten): Produkt als versteckte Hierarchie „<Root> Cut“ dupliziert, Boolean **angewendet** (keine Modifier mehr in den Dateien).
+- 931-00026: Teile zu einem Mesh vereint, Würfel 0,5 m „Cut Object“ bei (0,25; 0; 0,0995) → rechte Seite oberhalb etwa halber Höhe weg (Viertelschnitt, Ordner `Cut_Top_Right`), Kamera ISO rechts.
+- 921: ein Mesh, Halbschnitt an der Ebene x = 0 (x < 0 weg), Kamera ISO links.
+- 922-00011: 90 Einzel-Meshes geschnitten, Kamera „ISO“.
+- Schnittflächen tragen das Teilematerial; Rahmung wie die normale Ansicht.
+
+**Entscheidungen (Nathan, 21.12.2026):**
+- Form **Halb oder Viertel, pro Projekt** im Panel (Kasten „Schnitt“: Kein / Halb / Viertel, Seite links / rechts / vorn, Kamera); im Sidecar gemerkt, neue Revisionen übernehmen ihn.
+- Seiten von der Frontkamera aus gesehen (`cut.sides`, Achse [x, y]). Hinten fehlt absichtlich: keine eingeschaltete Kamera sieht eine Schnittfläche auf der Rückseite.
+- **Eine Kamera pro Projekt** × alle Hintergründe = 4 Bilder; Vorschlag je Seite (links/vorn → ISO links, rechts → ISO rechts), änderbar.
+- **Alle Teile** werden geschnitten, auch Schrauben und Stecker.
+- Dateien in **`Medien-Output/Cut/`**, Name wie die normalen Bilder plus `_Cut` vor dem Format-Zusatz: `922-S7-09-00003_B-01_Grey_ISO_Left_Cut.png`, bei 1:1 `…_Cut_1x1.png` (`naming.cut_file`).
+- Gerendert mit **„Alle Bilder rendern“** und im **Stapel** (am Ende, nach den normalen Bildern), zusätzlich Knopf **„Schnitt rendern“** nur für die Schnittbilder (`cut_only` im Job).
+- **Kontaktabzug:** zusätzliche Kachel „<Kamera> Cut“ (Grey) am Ende.
+- Schnittflächen behalten das Material des Teils (`material_mode = "INDEX"`); Rahmung wie ohne Schnitt.
+
+**Umsetzung (`core/cut.py`):**
+- Einstellung als Szenen-Property `dis_render_cut` = `{"shape", "side", "camera"}`.
+- `box` berechnet den weggenommenen Kasten aus der Hülle des Produkts: über das Produkt hinaus um die größte Abmessung, auf der weggenommenen Seite bis zur Mitte; beim Viertel zusätzlich nur oberhalb der halben Höhe. Die Ebene liegt um `cut.offset` = 0,1 mm in der weggenommenen Seite – viele Teile haben genau in der Mitte eine Symmetriefläche, deckungsgleiche Flächen machen den Boolean unzuverlässig.
+- `apply`: ein Würfel „DIS Cut“ (bmesh, in der Szenen-Collection, **nicht** in `OBJEKT`; `hide_render`, im Viewport ausgeblendet, Anzeige als Kasten) und ein Boolean-Modifier `DIFFERENCE` „DIS Cut“ pro Mesh in `OBJEKT`.
+- `remove` entfernt Modifier, Objekt und Mesh-Datenblock. **Der Schnitt existiert nur, solange er gezeigt oder gerendert wird** – wegen der Persistent-Data-Falle (§11) wird er hinzugefügt und entfernt, nie nur ein-/ausgeschaltet. Gespeichert wird nur die Einstellung.
+- `suspended` (Context Manager): `pipeline.reframe` misst ohne Schnitt (Platzierung misst das ausgewertete Mesh) und baut ihn danach mit neuem Kasten wieder auf – so passt er auch nach „Produkt drehen“.
+- `render_all`: entfernt einen im Viewport gezeigten Schnitt, rendert die normalen Bilder, fügt den Schnitt vor dem ersten Schnittbild **einmal** hinzu, entfernt ihn im `finally`. Die Transparent-Belichtung wird weiter an der Frontansicht ohne Schnitt gemessen.
+
+**Messungen (Boolean-Probe 21.12.2026, je Teil ein Modifier, Ebene durch die Mitte):**
+- STEP-Meshes sind fast immer geschlossen: 0/27 (931), 0/148 (922, 921), 3/733 (913) nicht-manifold.
+- Auswertung EXACT / MANIFOLD: 931 0,1 / 0,1 s · 922, 921 0,9–1,0 / 0,1 s · 913 (733 Teile) 3,3 / 0,3 s. Render 913 bei 25 %: 5,7 s / 2,5 s. Bilder gleich, Teilezahl weicht um 1–2 ab (deckungsgleiche Flächen an der Mitte).
+- → **`cut.solver = "EXACT"`** (Blender-Standard, robust auch bei offenen Teilen); bei sehr großen Baugruppen per Konfig auf `"MANIFOLD"` umstellbar.
+- 931 Viertel rechts und 921 Halb links sehen aus wie Nathans Renderings. Flache Produkte wie 922-00003 (Scheibe, Achse zur Kamera): „vorn“ lässt nur eine dünne Hälfte stehen – dort links/rechts wählen.

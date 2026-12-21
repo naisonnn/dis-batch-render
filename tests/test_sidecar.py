@@ -197,6 +197,19 @@ class TestCollectAndApply(unittest.TestCase):
         taken = sidecar.apply(CFG, sidecar.collect(CFG, self.scene))
         self.assertEqual((taken.format, taken.orientation, taken.materials), (False, False, 0))
 
+    def test_cut_is_kept_and_taken_over(self):
+        from dis_render.core import cut
+        settings = cut.settings_for(CFG["cut"], "quarter", "right")
+        cut.store(self.scene, settings)
+        data = sidecar.collect(CFG, self.scene)
+        self.assertEqual(data["cut"], settings)
+        cut.store(self.scene, None)
+        self.assertNotIn("cut", sidecar.collect(CFG, self.scene))
+        taken = sidecar.apply(CFG, data)
+        self.assertTrue(taken.cut)
+        self.assertEqual(cut.read(self.scene), settings)
+        self.assertFalse(cut.is_shown(CFG))                # only stored, not shown
+
     def test_on_save_only_for_projects_of_the_tool(self):
         blend = Path(self.tmp.name) / f"{ARTICLE}_B-01.blend"
         json_file = sidecar.path_for(CFG, self.tmp.name, ARTICLE, "B-01")

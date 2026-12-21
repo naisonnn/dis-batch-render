@@ -47,6 +47,15 @@ def render_file_name(naming: dict, article: str, revision: str, background: str,
                                         format=format_suffix)
 
 
+# === file name of a cut view (cut.folder inside the output folder) ===
+def cut_file_name(naming: dict, article: str, revision: str, background: str,
+                  camera: str, format_suffix: str) -> str:
+    """Name from cfg["naming"]["cut_file"], like render_file_name."""
+    return naming["cut_file"].format(article=article, revision=revision,
+                                     background=background, camera=camera,
+                                     format=format_suffix)
+
+
 # === article number, revision, short name stored in the project file ===
 def store_info(scene: bpy.types.Scene, article: str, revision: str, 
                short_name: str) -> None:
@@ -142,11 +151,17 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
 
 # === file names of all final images of a product ===
 def render_file_names(cfg: dict, article: str, revision: str,
-                      format_suffix: str = "") -> list[str]:
-    """Every enabled camera x every background, in render order."""
-    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"],
-                             format_suffix)
+                      format_suffix: str = "", cut_camera: str = "") -> list[str]:
+    """Every enabled camera x every background, in render order, relative to the output
+    folder; with a cut camera the cut views at the end (in the folder cut.folder)."""
+    names = [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"],
+                              format_suffix)
             for c in cfg["cameras"] if c["enabled"] for b in cfg["backgrounds"]]
+    if cut_camera:
+        names += [f"{cfg['cut']['folder']}/" + cut_file_name(
+                    cfg["naming"], article, revision, b["name"], cut_camera, 
+                    format_suffix) for b in cfg["backgrounds"]]
+    return names
 
 
 # === project files below the martketing folder (for the batch) ===
@@ -182,10 +197,13 @@ def find_projects(cfg: dict, root=None) -> list[ProjectFile]:
 
 
 # === how many final images a project already has ===
-def image_count(cfg: dict, found: ProjectFile, format_suffix: str = "") -> tuple[int, int]:
+def image_count(cfg: dict, found: ProjectFile, format_suffix: str = "",
+                cut_camera: str = "") -> tuple[int, int]:
     """(images already in its output folder, images a full render makes) - for the
-    image format with this file name suffix."""
-    names = render_file_names(cfg, found.article, found.revision, format_suffix)
+    image format with this file name suffix and the cut views of this camera ("" = no
+    cut)."""
+    names = render_file_names(cfg, found.article, found.revision, format_suffix,
+                              cut_camera)
     output = found.blend.parent / cfg["folders"]["output"]
     return sum((output / name).is_file() for name in names), len(names)
 

@@ -4,9 +4,9 @@ German)."""
 import bpy
 
 from ..core import sidecar
-from . import batch, material_check, operators, output_format, panel
+from . import batch, cut_box, material_check, operators, output_format, panel
 
-_modules = (operators, material_check, batch, output_format, panel)
+_modules = (operators, material_check, batch, output_format, cut_box, panel)
 
 
 def register():

@@ -130,6 +130,29 @@ class TestJobMainInProcess(unittest.TestCase):
         self.assertEqual(lines[-2:], [f"sheet: {data['contact_sheet']}", f"done: {N_CAMERAS} images"])
         self.assertTrue(bpy.context.scene.render.use_persistent_data)
 
+    def test_contact_sheet_with_a_cut_tile(self):
+        """Nathan, 21.12.2026: a project with a cut gets a tile "<camera> Cut" at the end."""
+        from dis_render.core import cut
+        cut.store(bpy.context.scene, cut.settings_for(CFG["cut"], "half", "left"))
+        path, data = write_job(self.tmp.name, **contact_sheet_fields(self.tmp.name))
+        job.main([path])
+        progress = [l for l in read_log(data) if re.match(r"\[\d+/\d+\] ", l)]
+        self.assertEqual(len(progress), N_CAMERAS + 1)
+        self.assertTrue(progress[-1].endswith("_Grey_ISO_Left_Cut.png"))
+        width, height = image_size(data["contact_sheet"])
+        self.assertEqual(width, SHEET_SIZE[0])
+        self.assertGreater(height, SHEET_SIZE[1])                  # a third row for the ninth tile
+
+    def test_cut_only(self):
+        from dis_render.core import cut
+        cut.store(bpy.context.scene, cut.settings_for(CFG["cut"], "half", "front"))
+        path, data = write_job(self.tmp.name, cut_only=True, background="Grey")
+        job.main([path])
+        self.assertEqual(os.listdir(data["out_dir"]), ["Cut"])
+        self.assertEqual(os.listdir(os.path.join(data["out_dir"], "Cut")),
+                         ["931-S7-09-00026_B-01_Grey_ISO_Left_Cut.png"])
+        self.assertEqual(read_log(data)[-1], "done: 1 images")
+
     def test_background_filter_without_contact_sheet(self):
         path, data = write_job(self.tmp.name, background="Bright")
         job.main([path])

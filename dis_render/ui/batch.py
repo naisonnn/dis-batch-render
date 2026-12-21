@@ -114,7 +114,8 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
             row.blend, row.article, row.revision = (str(found.blend), found.article,
                                                     found.revision)
             suffix = sidecar.format_suffix(cfg, found)      # 1:1 projects: their own names
-            row.images = "{}/{}".format(*project.image_count(cfg, found, suffix))
+            row.images = "{}/{}".format(*project.image_count(
+                cfg, found, suffix, sidecar.cut_camera(cfg, found)))
         return context.window_manager.invoke_props_dialog(
             self, width=700, confirm_text="Stapel starten"
         )

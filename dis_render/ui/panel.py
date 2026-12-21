@@ -8,8 +8,8 @@ from pathlib import Path
 
 import bpy
 
-from ..core import config, importer
-from . import batch, material_check, operators, output_format
+from ..core import config, cut, importer
+from . import batch, cut_box, material_check, operators, output_format
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -47,6 +47,9 @@ class DISRENDER_PT_main(bpy.types.Panel):
         # image format: aspect ratio and long edge
         output_format.draw(layout, context)
 
+        # cut view: shape, side, camera, show in the viewport
+        cut_box.draw(layout, context)
+
         # material check: parts to check, selected part
         todo = material_check.draw(layout, context)
 
@@ -75,6 +78,9 @@ def _render_box(layout, cfg: dict, todo: int) -> None:
     row.operator("dis_render.show_contact_sheet", text="", icon="WINDOW")
     box.operator("dis_render.render", text="Alle Bilder rendern", 
                  icon="RENDER_STILL")
+    if cut.read(bpy.context.scene):
+        box.operator("dis_render.render", text="Schnitt rendern", 
+                     icon="MOD_BOOLEAN").cut_only = True
     if todo:
         box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
     if progress is None:

@@ -12,7 +12,7 @@ import bpy
 from bpy.app.handlers import persistent
 from mathutils import Matrix
 
-from . import config, materials, pipeline, project, render
+from . import config, cut, materials, pipeline, project, render
 
 VERSION = 1     # raise when the layout changes
 
@@ -30,6 +30,9 @@ def collect(cfg: dict, scene: bpy.types.Scene) -> dict:
     its root Empty (3 x 3, without scale) and the materials chosen by hand."""
     data = {"version": VERSION, **project.read_info(scene),
             "resolution": [scene.render.resolution_x, scene.render.resolution_y]}
+    settings = cut.read(scene)
+    if settings:
+        data["cut"] = settings
     try:
         root = pipeline.product_root(cfg)
     except (KeyError, ValueError):          # no product yet
@@ -90,6 +93,7 @@ class Taken:
     format: bool = False                    # resolution differed from the template's
     orientation: bool = False               # product turned like before
     materials: int = 0                      # slots set as chosen by hand before
+    cut: bool = False                       # cut view set like before
 
 
 def apply(cfg: dict, data: dict) -> Taken:
@@ -109,6 +113,9 @@ def apply(cfg: dict, data: dict) -> Taken:
             root.matrix_world = Matrix.LocRotScale(location, wanted, scale)
             taken.orientation = True
     pipeline.reframe(cfg, root)
+    if data.get("cut"):
+        cut.store(scene, data["cut"])
+        taken.cut = True
     if data.get("materials"):
         library = materials.load_library(
             config.package_path(cfg["paths"]["material_library"]),
@@ -119,13 +126,24 @@ def apply(cfg: dict, data: dict) -> Taken:
 
 
 # === image format of a project without opening it (batch dialog) === 
-def format_suffix(cfg: dict, found: project.ProjectFile) -> str:
-    """File name suffix of the project's image format from its sidecar; "" (the
-    template's 16:9) without a readable one."""
+def read_for(cfg: dict, found: project.ProjectFile) -> dict:
+    """Sidecar data of a project; {} without a readable sidecar."""
     try:
         data = read(path_for(cfg, found.blend.parent, found.article, found.revision))
     except ValueError:
         data = None
-    if not data or "resolution" not in data:
+    return data or {}
+    
+
+def format_suffix(cfg: dict, found: project.ProjectFile) -> str:
+    """File name suffix of the project's image format from its sidecar; "" (the
+    template's 16:9) without a readable one."""
+    data = read_for(cfg, found)
+    if "resolution" not in data:
         return ""
     return render.ratio_suffix(cfg["output"]["formats"], *data["resolution"])
+
+
+def cut_camera(cfg: dict, found: project.ProjectFile) -> str:
+    """Camera suffix of the project's cut views from its sidecar; "" without a cut."""
+    return read_for(cfg, found).get("cut", {}).get("camera", "")
