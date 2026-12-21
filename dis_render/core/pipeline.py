@@ -38,8 +38,7 @@ def prepare_product(cfg: dict, step_file) -> PrepareResult:
     template = cfg["template"]
     collection = bpy.data.collections[template["product_collection"]]
     if collection.all_objects:  # if collection is not empty
-        raise ValueError(f"Collection {collection.name!r} is not empty - "
-                         f"the project already has a product")
+        raise ValueError(f"In „{collection.name}“ liegt schon ein Produkt")
 
     # normalise, frame cameras, get values for PrepareResult object
     res = importer.import_step(step_file, cfg["importer"], collection=collection)
@@ -64,8 +63,8 @@ def product_root(cfg: dict) -> bpy.types.Object:
     collection = bpy.data.collections[cfg["template"]["product_collection"]]
     roots = [o for o in collection.all_objects if o.parent is None]
     if len(roots) != 1:
-        raise ValueError(f"Expected one product root in {collection.name!r}, found "
-                         f"{len(roots)}.")
+        raise ValueError(f"In „{collection.name}“ muss genau ein Produkt liegen, "
+                         f"gefunden: {len(roots)}")
     return roots[0]
 
 

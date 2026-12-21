@@ -102,7 +102,7 @@ class TestRuleFromConfig(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             materials.Rule.from_config({"id": "typo", "material": "Copper", "saturaton": [0, 1]})
         message = str(ctx.exception)
-        self.assertIn("'typo'", message)
+        self.assertIn("„typo“", message)
         self.assertIn("saturaton", message)
         self.assertNotIn("  ", message)            # readable: no indentation inside the text
 
@@ -110,7 +110,7 @@ class TestRuleFromConfig(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             materials.Rule.from_config({"id": "broken", "material": "Copper", "name": "(unclosed"})
         message = str(ctx.exception)
-        self.assertIn("'broken'", message)
+        self.assertIn("„broken“", message)
         self.assertIsInstance(ctx.exception.__cause__, re.error)
         self.assertEqual(message, message.strip())  # no trailing blanks
 
@@ -283,7 +283,7 @@ class TestApply(unittest.TestCase):
             self.assertIn(name, bpy.data.materials)
 
     def test_missing_preset_changes_nothing(self):
-        with self.assertRaises(KeyError) as ctx:
+        with self.assertRaises(ValueError) as ctx:
             materials.apply(self.props, {"Copper": self.library["Copper"]})
         self.assertIn("Stainless Steel", str(ctx.exception))
         self.assertEqual([s.material for s in self.part.material_slots], self.originals)
@@ -412,7 +412,7 @@ class TestLoadLibrary(unittest.TestCase):
         self.assertEqual(len(bpy.data.materials), len(self.PRESETS))  # no "Copper.001"
 
     def test_missing_preset_appends_nothing(self):
-        with self.assertRaises(KeyError) as ctx:
+        with self.assertRaises(ValueError) as ctx:
             materials.load_library(LIBRARY, ["Copper", "Gold"])
         self.assertIn("Gold", str(ctx.exception))
         self.assertEqual(len(bpy.data.materials), 0)

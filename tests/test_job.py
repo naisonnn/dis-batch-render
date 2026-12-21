@@ -114,9 +114,9 @@ class TestJobMainInProcess(unittest.TestCase):
             json.dump({k: v for k, v in data.items() if k != "revision"}, f)
         with self.assertRaises(KeyError):
             job.main([path])
-        lines = [l for l in read_log(data) if l.strip()]          # the traceback ends with "\n"
-        self.assertTrue(any(l.startswith("error: Traceback") for l in lines))
-        self.assertIn("KeyError: 'revision'", lines[-1])
+        lines = [l for l in read_log(data) if l.strip()]
+        self.assertIn("Traceback (most recent call last):", lines)     # details for the log
+        self.assertEqual(lines[-1], "error: KeyError: 'revision'")     # one readable last line
 
     def test_contact_sheet(self):
         path, data = write_job(self.tmp.name, **contact_sheet_fields(self.tmp.name))
@@ -148,7 +148,7 @@ class TestJobMainInProcess(unittest.TestCase):
         path, data = write_job(self.tmp.name, **contact_sheet_fields(self.tmp.name, background="Pink"))
         with self.assertRaises(ValueError):
             job.main([path])
-        self.assertIn("Unknown background 'Pink'", [l for l in read_log(data) if l.strip()][-1])
+        self.assertEqual(read_log(data)[-1], "error: Unbekannter Hintergrund „Pink“")
         self.assertFalse(os.path.exists(data["contact_sheet"]))
 
 
@@ -180,6 +180,7 @@ class TestBatchInProcess(unittest.TestCase):
         errors = [l for l in lines if l.startswith("project error:")]
         self.assertEqual(len(errors), 1)
         self.assertIn("gone", errors[0])                          # says which file
+        self.assertFalse(errors[0].startswith("project error: RuntimeError"))   # no Python type
         self.assertEqual(lines[-1], f"done: 3 projects, {2 * N_CAMERAS} images, 1 failed")
         p = job.read_progress(data["log"])
         self.assertEqual((p.state, p.project, p.projects, p.name, p.failed, p.done, p.total),
@@ -291,7 +292,7 @@ class TestReadProgress(unittest.TestCase):
     def test_batch(self):
         head = ("pid: 4242\nproject [1/3] D:/M/931/P/931-S7-09-00026_B-01.blend\ndevice: OPTIX\n[1/8] a.png\n"
                 "[8/8] h.png\nproject [2/3] D:/M/922/P/922-S7-09-00003_B-01.blend\n"
-                "project error: KeyError('Target Cameras')\nproject [3/3] D:/M/933/P/933-S7-09-00016_B-01.blend\n"
+                "project error: KeyError: 'Target Cameras'\nproject [3/3] D:/M/933/P/933-S7-09-00016_B-01.blend\n"
                 "device: OPTIX\n")
         self.progress(head)
         p = job.read_progress(self.log)
@@ -306,10 +307,26 @@ class TestReadProgress(unittest.TestCase):
         p = job.read_progress(self.log)
         self.assertEqual((p.pid, p.project, p.projects, p.name, p.failed), (7, 0, 0, "", 0))
 
-    def test_error_message_is_the_exception(self):
+    def test_error_message_without_the_traceback(self):
         state, done, total, message = self.progress(
-            "[3/32] c.png\nerror: Traceback (most recent call last):\n  File \"x\", line 1\nKeyError: 'revision'\n\n")
-        self.assertEqual((state, done, total, message), ("error", 3, 32, "KeyError: 'revision'"))
+            "[3/32] c.png\nTraceback (most recent call last):\n  File \"x\", line 1\n"
+            "ValueError: Unbekannter Hintergrund „Pink“\nerror: Unbekannter Hintergrund „Pink“\n")
+        self.assertEqual((state, done, total, message), ("error", 3, 32, "Unbekannter Hintergrund „Pink“"))
+
+
+class TestErrorText(unittest.TestCase):
+    """Our messages as they are, unexpected errors with their type."""
+
+    def test_own_messages(self):
+        for error in (ValueError("Revision „B1“ ist ungültig"), FileNotFoundError("STEP-Datei nicht gefunden: x"),
+                      RuntimeError("STEP-Import fehlgeschlagen")):
+            with self.subTest(error=error):
+                self.assertEqual(job.error_text(error), str(error))
+
+    def test_unexpected_errors_keep_their_type(self):
+        self.assertEqual(job.error_text(KeyError("revision")), "KeyError: 'revision'")
+        self.assertEqual(job.error_text(AttributeError("x")), "AttributeError: x")
+        self.assertEqual(job.error_text(ValueError()), "ValueError: ")
 
 
 class TestProcess(unittest.TestCase):

@@ -97,8 +97,12 @@ class DISRENDER_OT_set_material(bpy.types.Operator):
         cfg = config.get()
         objects = materials.part_objects(product_objects(), self.part)
         if self.material in cfg["materials"]["presets"]:
-            library = materials.load_library(
-                config.package_path(cfg["paths"]["material_library"]), [self.material])
+            try:
+                library = materials.load_library(
+                    config.package_path(cfg["paths"]["material_library"]), [self.material])
+            except ValueError as error:     # preset missing in the library
+                self.report({"ERROR"}, str(error))
+                return {"CANCELLED"}
             material = library[self.material]
         else:
             material = bpy.data.materials.get(self.material)

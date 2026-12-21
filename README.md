@@ -3,7 +3,7 @@
 Blender-Erweiterung, die Marketing-Produktrenderings der D.I.S Germany GmbH automatisiert:
 .STEP-Datei → Studio-Vorlage → automatische Rahmung und Materialien → Bilddateien mit verschiedenen (vorgegebenen) Hintergründen & Kamerawinkeln sowie festem Namensschema.
 
-Stand: Grundgerüst (v0.1 in Arbeit). Hintergründe und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
+Stand: **v0.1.1** – Projekt anlegen (mit Produktkatalog), STEP-Import, Rahmung aller Kameras, Materialien mit Prüfliste, Kontaktabzug, Rendern aller Hintergründe im zweiten Blender, Stapel-Rendering, Bildformat 16:9/1:1, Sidecar pro Projekt (neue Revision übernimmt Drehung, Format, Materialwahl), Meldungen auf Deutsch. Hintergründe und Entscheidungen: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Voraussetzungen
 - Blender **5.2 LTS** (andere Versionen werden aktuell nicht unterstützt)

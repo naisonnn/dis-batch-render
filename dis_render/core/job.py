@@ -68,8 +68,18 @@ def _batch(cfg: dict, job: dict, log) -> tuple[int, int]:
             images += len(written)
         except Exception as error:
             failed += 1
-            log(f"project error: {error!r}")
+            log(traceback.format_exc().rstrip())    # details for "Protokoll öffnen"
+            log(f"project error: {error_text(error)}")
     return images, failed
+
+
+# === readable text of an error, for the panel and the log ===
+def error_text(error: BaseException) -> str:
+    """Our own messages (ValueError, OSError, RuntimeError) as they are; anything
+    unexpected with its type - "KeyError: 'revision'" says more than "'revision'"."""
+    if isinstance(error, (ValueError, OSError, RuntimeError)) and str(error):
+        return str(error)
+    return f"{type(error).__name__}: {error}"
 
 
 # === run the job: called inside the background Blender process ===
@@ -91,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
                 cfg["backgrounds"] = [b for b in cfg["backgrounds"]
                                       if b["name"] == job["background"]]
                 if not cfg["backgrounds"]:
-                    raise ValueError(f"Unknown background {job['background']!r}")
+                    raise ValueError(f"Unbekannter Hintergrund „{job['background']}“")
             if "projects" in job:
                 images, failed = _batch(cfg, job, log)
                 log(f"done: {len(job['projects'])} projects, {images} images, "
@@ -109,8 +119,9 @@ def main(argv: list[str] | None = None) -> None:
                     log=log
                 )
             log(f"done: {len(written)} images")
-        except Exception:
-            log("error: " + traceback.format_exc())
+        except Exception as error:
+            log(traceback.format_exc().rstrip())    # details for the log file
+            log("error: " + error_text(error))      # last line: shown in the panel
             raise
 
 
@@ -200,8 +211,9 @@ def read_progress(log_path) -> Progress:
             p.done = p.total = 0        # images count from 0 again in each project
         elif step:
             p.done, p.total = int(step.group(1)), int(step.group(2))
-    if any(line.startswith("error:") for line in lines):
-        p.state = "error"
+    errors = [line for line in lines if line.startswith("error: ")]
+    if errors:
+        p.state, p.message = "error", errors[-1][len("error: "):]
     elif lines and lines[-1].startswith("done:"):
         p.state = "done"
     return p

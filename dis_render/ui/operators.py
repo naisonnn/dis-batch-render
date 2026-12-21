@@ -1,11 +1,12 @@
 """Operators of the assistant (UI texts in German)."""
 
 # === imports ===
+import traceback
 from pathlib import Path
 
 import bpy
 
-from ..core import catalog, config, job, pipeline, project
+from ..core import catalog, config, job, materials, pipeline, project, sidecar
 from . import image_window
 
 
@@ -24,7 +25,7 @@ def load_catalog() -> None:
         try:
             _catalog["products"] = catalog.read_products(_catalog["file"], cfg)
         except Exception as error:      # changed headers, broken file, openpyxl missing
-            _catalog["error"] = str(error)
+            _catalog["error"] = job.error_text(error)
 
     items = [(NO_PRODUCT, "- von Hand eingeben -", "Artikelnummer und Revision tippen")]
     category = None
@@ -55,6 +56,20 @@ def fill_from_product(props, article: str) -> None:
 
 def _product_changed(self, context):
     fill_from_product(self, self.product)
+
+
+# === what a new project took over from an earlier revision ===
+def _taken_text(taken: sidecar.Taken) -> str:
+    """What a new project took over from an earlier revision, for the message."""
+    parts = []
+    if taken.format:
+        r = bpy.context.scene.render
+        parts.append(f"Format {r.resolution_x} × {r.resolution_y}")
+    if taken.orientation:
+        parts.append("Drehung")
+    if taken.materials:
+        parts.append(f"{taken.materials} Materialien")
+    return ", ".join(parts)                 # "" if it looked like the template anyway
 
 
 # === new project: template -> project file -> import -> framing -> materials ===
@@ -112,9 +127,12 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
 
             paths = project.project_paths(cfg, category, article, revision,
                                           self.short_name.strip())
+            # read before create_project: making the same revision again replaces its file
+            previous = sidecar.find_previous(cfg, article)
             step = project.create_project(cfg, paths, bpy.path.abspath(self.step_file),
                                           overwrite=self.overwrite)
             result = pipeline.prepare_product(cfg, step)
+            taken = sidecar.apply(cfg, previous[1]) if previous else None
             project.store_info(bpy.context.scene, article, revision, 
                                self.short_name.strip())
             bpy.ops.wm.save_mainfile()
@@ -122,15 +140,19 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
             self.report({"ERROR"}, "Das Projekt gibt es schon. Zum Ersetzen "
                                     "„Vorhandenes Projekt ersetzen“ ankreuzen.")
             return {"CANCELLED"}
-        except (ValueError, FileNotFoundError) as e:
-            self.report({"ERROR"}, str(e))
+        except Exception as error:      # every failure as a message, not a Python error
+            traceback.print_exc()           # details in the system console
+            self.report({"ERROR"}, job.error_text(error))
             return {"CANCELLED"}
 
         # Executing worked fine
         message = (f"Projekt angelegt: {result.parts} Teile, {result.assigned} Materialien "
                    "zugewiesen")
-        if result.uncertain:
-            message += f"; {len(result.uncertain)} Teile bitte unter „Materialien“ prüfen"
+        if taken and _taken_text(taken):
+            message += f"; von {previous[0].revision} übernommen: " + _taken_text(taken)
+        todo = materials.to_check(pipeline.product_root(cfg).children_recursive)
+        if todo:
+            message += f"; {len(todo)} Teile bitte unter „Materialien“ prüfen"
         self.report({"INFO"}, message)
         return {"FINISHED"}
 
@@ -208,7 +230,7 @@ def _poll_job():
         _job["progress"] = job.Progress("cancelled", p.done, p.total, "Abgebrochen")
     elif process.returncode != 0 and p.state != "error":
         _job["progress"] = job.Progress("error", p.done, p.total, 
-        f"Exit code {process.returncode}")
+        f"Blender beendet mit Code {process.returncode}")
     _job["process"] = None
     if _job["progress"].state == "done" and _job["sheet"]:
         image_window.show_image(_job["sheet"], SHEET_IMAGE)     # pops up by itself

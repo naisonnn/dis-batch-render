@@ -61,6 +61,28 @@ class TestDefaults(unittest.TestCase):
         DESIGN §10)."""
         self.assertIs(self.cfg["render"]["persistent_data"], True)
 
+    def test_output_formats(self):
+        """Nathan, 18.12.2026: 16:9 (template, no suffix) and 1:1; landscape or square only
+        (framing), names and suffixes unique."""
+        formats = self.cfg["output"]["formats"]
+        self.assertEqual([(f["name"], f["suffix"]) for f in formats[:2]],
+                         [("16:9", ""), ("1:1", "_1x1")])
+        self.assertTrue(all(f["ratio"][0] >= f["ratio"][1] for f in formats))
+        for key in ("name", "suffix"):
+            self.assertEqual(len({f[key] for f in formats}), len(formats))
+        self.assertIn("{format}", self.cfg["naming"]["render_file"])
+        self.assertEqual(self.cfg["naming"]["sidecar_file"].format(article="a", revision="b"),
+                         "a_b.json")
+        self.assertLess(self.cfg["output"]["long_edge_min"], 4000)
+
+    def test_examples_fit_their_patterns(self):
+        """The examples in the error messages must be valid input themselves."""
+        naming = self.cfg["naming"]
+        for key in ("article", "revision", "short_name"):
+            with self.subTest(key=key):
+                self.assertRegex(naming[f"{key}_example"], naming[f"{key}_pattern"])
+        self.assertGreaterEqual(self.cfg["output"]["long_edge_max"], 4000)
+
     def test_patterns(self):
         n = self.cfg["naming"]
         for ok in ("931-S7-09-00026", "922-S7-10-00001"):
@@ -75,7 +97,7 @@ class TestDefaults(unittest.TestCase):
         n = self.cfg["naming"]
         ids = {"article": "922-S7-09-00003", "revision": "B-01"}
         self.assertEqual(
-            n["render_file"].format(**ids, background="Blue", camera="Front"),
+            n["render_file"].format(**ids, background="Blue", camera="Front", format=""),
             "922-S7-09-00003_B-01_Blue_Front.png",
         )
         self.assertEqual(

@@ -40,7 +40,7 @@ def _column(header_rows: list[tuple], name: str) -> int:
         for i, value in enumerate(row):
             if isinstance(value, str) and value.strip() == name:
                 return i
-    raise ValueError(f"Column {name!r} not found in the catalog header")
+    raise ValueError(f"Spalte „{name}“ fehlt in der Kopfzeile des Katalogs")
 
 
 # === read the products ===

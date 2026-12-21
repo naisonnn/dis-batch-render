@@ -13,14 +13,18 @@ catalog = []                        # catalog files, the first readable one is u
 blender = ""                        # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
-article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'   # S7-09 and S7-10 occur
+article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'  # S7-09 and S7-10 occur
+article_example = "931-S7-09-00026"         # shown in error messages
 revision_pattern = '^[A-Z]-\d{2}$'
-category_folder_pattern = '^(\d{3})_'        # category folder found by article prefix, e.g. "931_"
+revision_example = "B-01"
+category_folder_pattern = '^(\d{3})_'       # category folder found by article prefix, e.g. "931_"
 project_folder = "{article}_{revision}_{short_name}"
 short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: letters, digits, _ and -
+short_name_example = "FaradayCup_30mm"
 blend_file = "{article}_{revision}.blend"
-render_file = "{article}_{revision}_{background}_{camera}.png"   # no short name (too long)
+render_file = "{article}_{revision}_{background}_{camera}{format}.png"   # no short name (too long); {format} = suffix of output.formats
 contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
+sidecar_file = "{article}_{revision}.json"  # next to the project file: orientation, format, materials (D13)
 
 [catalog]
 # "Checklist Product Catalog.xlsx" (docs/DESIGN.md §9): columns are found by their header text
@@ -227,3 +231,19 @@ log_file = "render.log"             # progress of the render job, in the project
 job_file = "render_job.json"        # job description for the second Blender, in the project folder
 batch_log_file = "batch.log"        # progress of a batch, in the extension's user folder
 batch_job_file = "batch_job.json"   # project list of a batch for the second Blender, next to it
+
+# image format of the final renders, chosen per project in the panel (stored in the project file
+# as its render resolution); framing needs landscape or square: width >= height
+[output]
+long_edge_min = 500                 # limits of the "long edge" field in the panel, in px
+long_edge_max = 10000
+
+[[output.formats]]
+name = "16:9"
+ratio = [16, 9]                     # width : height
+suffix = ""                         # {format} in naming.render_file - the template's format: none
+
+[[output.formats]]
+name = "1:1"
+ratio = [1, 1]
+suffix = "_1x1"

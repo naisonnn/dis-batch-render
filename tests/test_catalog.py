@@ -95,7 +95,7 @@ class TestReadProducts(unittest.TestCase):
 
     def test_missing_column(self):
         rows = [HEAD[0], (None, None, None, "Number", "Rev.", "Discription")] + BODY
-        with self.assertRaisesRegex(ValueError, "'Revision'"):
+        with self.assertRaisesRegex(ValueError, "„Revision“"):
             self.read(rows)
 
     def test_missing_sheet(self):

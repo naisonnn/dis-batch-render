@@ -29,6 +29,70 @@ class TestRegistration(unittest.TestCase):
         self.assertFalse(hasattr(bpy.types, "DISRENDER_PT_main"))
 
 
+@unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+class TestOutputFormat(unittest.TestCase):
+    """Box "Bildformat" (Nathan, 18.12.2026): format menu and long edge as scene properties;
+    the template's Test Monkey stands in for the product."""
+
+    def setUp(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        dis_render.register()
+        self.scene = bpy.context.scene
+        self.camera = self.scene.objects["Frontansicht"]
+
+    def tearDown(self):
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+
+    def resolution(self):
+        return self.scene.render.resolution_x, self.scene.render.resolution_y
+
+    def test_reads_the_template(self):
+        self.assertEqual(self.scene.dis_render_format, "16:9")
+        self.assertEqual(self.scene.dis_render_long_edge, 4000)
+
+    def test_square_frames_the_cameras_again(self):
+        cfg = config.get()
+        pipeline.reframe(cfg, pipeline.product_root(cfg))
+        wide = self.camera.data.shift_y, self.camera.data.lens
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (4000, 4000))
+        square = self.camera.data.shift_y, self.camera.data.lens
+        self.assertNotAlmostEqual(square[1], wide[1], places=3)
+        pipeline.reframe(cfg, pipeline.product_root(cfg))       # already framed for 1:1
+        self.assertAlmostEqual(self.camera.data.shift_y, square[0], places=6)
+        self.assertAlmostEqual(self.camera.data.lens, square[1], places=4)
+        self.scene.dis_render_format = "16:9"
+        self.assertAlmostEqual(self.camera.data.lens, wide[1], places=4)
+
+    def test_long_edge_keeps_the_format(self):
+        self.scene.dis_render_long_edge = 3000
+        self.assertEqual(self.resolution(), (3000, 1688))
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (3000, 3000))
+
+    def test_without_product(self):
+        for obj in list(bpy.data.collections[config.get()["template"]["product_collection"]].objects):
+            bpy.data.objects.remove(obj)
+        self.scene.dis_render_format = "1:1"
+        self.assertEqual(self.resolution(), (4000, 4000))
+
+    def test_resolution_set_by_hand(self):
+        self.scene.render.resolution_x, self.scene.render.resolution_y = 1000, 800
+        self.assertEqual(self.scene.dis_render_long_edge, 1000)
+        self.scene.dis_render_long_edge = 2000
+        self.assertEqual(self.resolution(), (2000, 1600))
+
+    def test_box_texts(self):
+        from unittest import mock
+        from dis_render.ui import output_format
+        self.scene.dis_render_format = "1:1"
+        layout = mock.MagicMock()
+        output_format.draw(layout, bpy.context)
+        texts = [c.kwargs["text"] for c in layout.mock_calls if "text" in c.kwargs]
+        self.assertEqual(texts, ["Bildformat", "4000 × 4000 Pixel"])
+
+
 class TestImageWindow(unittest.TestCase):
     def test_without_windows(self):
         """Background Blender has no user interface: nothing to show, no error, no image loaded."""
@@ -95,6 +159,11 @@ class TestPanelTexts(unittest.TestCase):
         self.assertIn("Kontaktabzug fertig", texts)
         self.assertNotIn("Ordner öffnen", texts)
         self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+    def test_format_box_once_after_the_turn_buttons(self):
+        texts = self.texts(False, "", 0, 0)
+        self.assertEqual(texts.count("Bildformat"), 1)
+        self.assertEqual(texts.index("Bildformat"), texts.index("Produkt drehen") + 7)
 
     def test_batch_box_also_while_rendering(self):
         self.assertIn("Stapel rendern …", self.texts(False, "done", 32, 32))
@@ -266,6 +335,18 @@ class TestMaterialCheck(unittest.TestCase):
             bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0, material="Gold")
         self.assertEqual(self.magnet.material_slots[0].material.name, "Stainless Steel.001")
 
+    def test_preset_missing_in_the_library_is_a_message(self):
+        presets = config.get()["materials"]["presets"]
+        presets.append("Gold")
+        try:
+            with self.assertRaises(RuntimeError) as ctx:      # report({"ERROR"}) in a script
+                bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0, material="Gold")
+        finally:
+            presets.remove("Gold")
+        self.assertIn("Presets fehlen", str(ctx.exception))
+        self.assertNotIn("Traceback", str(ctx.exception))
+        self.assertEqual(self.magnet.material_slots[0].material.name, "Stainless Steel.001")
+
     def test_show_needs_a_3d_view(self):
         self.assertFalse(bpy.ops.dis_render.show_part.poll())     # background: no 3D view
         self.assertIsNone(self.mc.shown_part(bpy.context, list(self.collection.all_objects)))
@@ -426,10 +507,62 @@ class TestNewProjectOperator(unittest.TestCase):
         self.assertEqual(project.read_info(bpy.context.scene),        # stored for the render job
                          {"article": "931-S7-09-00026", "revision": "B-01", "short_name": "FaradayCup_30mm"})
 
+    def test_new_revision_takes_over_the_sidecar(self):
+        """Nathan, 18.12.2026: turn, material by hand and format of B-01 go to C-01 by
+        themselves (sidecar written on saving, DESIGN D13)."""
+        from dis_render.core import materials, sidecar
+        cfg = config.get()
+        self.assertEqual(self.run_op(), {"FINISHED"})
+        bpy.ops.dis_render.turn_product(axis="Z", degrees=90)
+        root = pipeline.product_root(cfg)
+        part = materials.part_name(sorted((o for o in root.children_recursive if o.type == "MESH"),
+                                          key=lambda o: o.name)[0])
+        bpy.ops.dis_render.set_material(part=part, slot=0, material="Copper Dark")
+        bpy.context.scene.dis_render_format = "1:1"
+        bpy.ops.wm.save_mainfile()
+        saved = sidecar.read(sidecar.path_for(cfg, self.blend.parent, "931-S7-09-00026", "B-01"))
+        self.assertEqual(saved["resolution"], [4000, 4000])
+        self.assertEqual(saved["materials"], {part: {"0": "Copper Dark"}})
+        orientation = root.matrix_world.to_3x3().normalized().to_quaternion()
+
+        self.assertEqual(self.run_op(revision="C-01"), {"FINISHED"})
+        scene = bpy.context.scene
+        self.assertEqual((scene.render.resolution_x, scene.render.resolution_y), (4000, 4000))
+        root = pipeline.product_root(cfg)
+        turned = root.matrix_world.to_3x3().normalized().to_quaternion()
+        self.assertLess(turned.rotation_difference(orientation).angle, 1e-5)
+        objs = materials.part_objects(root.children_recursive, part)
+        self.assertEqual({o.material_slots[0].material.name for o in objs}, {"Copper Dark"})
+        self.assertNotIn(part, materials.to_check(root.children_recursive))
+        c01 = sidecar.path_for(cfg, Path(bpy.data.filepath).parent, "931-S7-09-00026", "C-01")
+        self.assertEqual(sidecar.read(c01)["materials"], {part: {"0": "Copper Dark"}})
+
+    def test_taken_text(self):
+        from dis_render.core import sidecar
+        ops = dis_render.ui.operators
+        self.assertEqual(ops._taken_text(sidecar.Taken()), "")
+        bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 4000, 4000
+        self.assertEqual(ops._taken_text(sidecar.Taken(format=True, orientation=True, materials=3)),
+                         "Format 4000 × 4000, Drehung, 3 Materialien")
+
     def test_existing_project_needs_the_checkbox(self):
         self.run_op()
         self.assertRefused("gibt es schon")
         self.assertEqual(self.run_op(overwrite=True), {"FINISHED"})
+
+    def test_every_failure_is_a_message(self):
+        """Importer missing, import failed, anything unexpected: a message in the status
+        bar, no Python error box."""
+        from unittest import mock
+        for error, text in ((RuntimeError("STEP-Import fehlgeschlagen ({'CANCELLED'}): x"),
+                             "STEP-Import fehlgeschlagen"),
+                            (KeyError("Target Cameras"), "KeyError: 'Target Cameras'")):
+            with self.subTest(error=error):
+                with mock.patch("dis_render.core.pipeline.prepare_product", side_effect=error):
+                    with self.assertRaises(RuntimeError) as ctx:      # report({"ERROR"}) in a script
+                        self.run_op(overwrite=True)
+                self.assertIn(text, str(ctx.exception))
+                self.assertNotIn("Traceback", str(ctx.exception))
 
     def test_blanks_around_input_are_ignored(self):
         self.assertEqual(self.run_op(article=" 931-S7-09-00026 ", revision="B-01\n"), {"FINISHED"})
@@ -438,7 +571,7 @@ class TestNewProjectOperator(unittest.TestCase):
         self.assertRefused("931-S7-09-0026", article="931-S7-09-0026")
         self.assertRefused("Faraday Cup", short_name="Faraday Cup")
         self.assertRefused("999", article="999-S7-09-00001")
-        self.assertRefused("not found", step_file=os.path.join(self.tmp.name, "missing.step"))
+        self.assertRefused("STEP-Datei nicht gefunden", step_file=os.path.join(self.tmp.name, "missing.step"))
         self.assertEqual(list((Path(self.tmp.name) / "931_Faraday_Cups").iterdir()), [])
 
 

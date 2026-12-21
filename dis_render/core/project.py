@@ -38,11 +38,13 @@ def remove_placeholders(names: list[str]) -> list[str]:
 
 # === file name of a final render ===
 def render_file_name(naming: dict, article: str, revision: str, background: str,
-                     camera: str) -> str:
+                     camera: str, format_suffix: str) -> str:
     """Name from cfg["naming"]["render_file"]; background and camera are the configured
-    background name and camera suffix."""
+    background name and camera suffix, format_suffix the suffix of the image format
+    (cfg["output"]["formats"], "" for the template's 16:9 landscape)."""
     return naming["render_file"].format(article=article, revision=revision, 
-                                        background=background, camera=camera)
+                                        background=background, camera=camera,
+                                        format=format_suffix)
 
 
 # === article number, revision, short name stored in the project file ===
@@ -62,11 +64,11 @@ def check_ids(naming: dict, article: str, revision: str) -> None:
     """Raise ValueError with a readable message if the article number or revision does not
     fit cfg["naming"]."""
     if not re.fullmatch(naming["article_pattern"], article):
-        raise ValueError(f"Article number {article!r} does not match "
-                         f"{naming['article_pattern']}")
+        raise ValueError(f"Artikelnummer „{article}“ ist ungültig, "
+                         f"Beispiel: {naming['article_example']}")
     if not re.fullmatch(naming["revision_pattern"], revision):
-        raise ValueError(f"Revision {revision!r} does not match "
-                         f"{naming['revision_pattern']}")
+        raise ValueError(f"Revision „{revision}“ ist ungültig, "
+                         f"Beispiel: {naming['revision_example']}")
 
 
 # === category folder of an article ===
@@ -79,8 +81,8 @@ def find_category_folder(root, article: str, pattern: str) -> Path | None:
         if folder.is_dir() and match and match.group(1) == article[:3]:
             found.append(folder)
     if len(found) > 1:
-        raise ValueError(f"Several category folders for {article[:3]}: "
-                         f"{[f.name for f in found]}")
+        raise ValueError(f"Mehrere Kategorieordner für {article[:3]}: "
+                         + ", ".join(f.name for f in found))
     return found[0] if found else None
 
 
@@ -101,8 +103,8 @@ def project_paths(cfg: dict, category_folder, article: str, revision: str,
     naming, folders = cfg["naming"], cfg["folders"]
     check_ids(naming, article, revision)
     if not re.fullmatch(naming["short_name_pattern"], short_name):
-        raise ValueError(f"Short name {short_name!r} does not match "
-                         f"{naming['short_name_pattern']}")
+        raise ValueError(f"Kurzname „{short_name}“ ist ungültig, "
+                         f"Beispiel: {naming['short_name_example']}")
     folder = Path(category_folder) / naming["project_folder"].format(
         article=article, revision=revision, short_name=short_name)
     return ProjectPaths(
@@ -122,9 +124,9 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
     unless `overwrite`. 
     Returns the .STEP file inside the project."""
     if not Path(step_file).is_file():
-        raise FileNotFoundError(f".STEP file not found: {step_file}")
+        raise FileNotFoundError(f"STEP-Datei nicht gefunden: {step_file}")
     if paths.blend.exists() and not overwrite:
-        raise FileExistsError(f"Project file already exists: {paths.blend}")
+        raise FileExistsError(f"Projektdatei gibt es schon: {paths.blend}")
     for folder in (paths.output, paths.objects, paths.sequences):
         folder.mkdir(parents=True, exist_ok=True)
     step_copy = paths.objects / Path(step_file).name
@@ -139,9 +141,11 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
 
 
 # === file names of all final images of a product ===
-def render_file_names(cfg: dict, article: str, revision: str) -> list[str]:
+def render_file_names(cfg: dict, article: str, revision: str,
+                      format_suffix: str = "") -> list[str]:
     """Every enabled camera x every background, in render order."""
-    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"])
+    return [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"],
+                             format_suffix)
             for c in cfg["cameras"] if c["enabled"] for b in cfg["backgrounds"]]
 
 
@@ -178,9 +182,10 @@ def find_projects(cfg: dict, root=None) -> list[ProjectFile]:
 
 
 # === how many final images a project already has ===
-def image_count(cfg: dict, found: ProjectFile) -> tuple[int, int]:
-    """(images already in its output folder, images a full render makes)."""
-    names = render_file_names(cfg, found.article, found.revision)
+def image_count(cfg: dict, found: ProjectFile, format_suffix: str = "") -> tuple[int, int]:
+    """(images already in its output folder, images a full render makes) - for the
+    image format with this file name suffix."""
+    names = render_file_names(cfg, found.article, found.revision, format_suffix)
     output = found.blend.parent / cfg["folders"]["output"]
     return sum((output / name).is_file() for name in names), len(names)
 

@@ -326,6 +326,72 @@ class TestRenderView(unittest.TestCase):
         self.assertGreater(bright[opaque][:, :3].mean(), dark[opaque][:, :3].mean() + 0.1)
 
 
+class TestFormat(unittest.TestCase):
+    """Image format per project (Nathan, 18.12.2026): aspect ratio from cfg["output"]["formats"]
+    + long edge in pixels = render resolution; 1:1 images get a suffix, 16:9 none."""
+
+    def fmt(self, name):
+        return next(f for f in CFG["output"]["formats"] if f["name"] == name)
+
+    def test_find_format(self):
+        formats = CFG["output"]["formats"]
+        self.assertEqual(render.find_format(formats, 4000, 2250)["name"], "16:9")
+        self.assertEqual(render.find_format(formats, 3000, 1688)["name"], "16:9")  # rounded
+        self.assertEqual(render.find_format(formats, 2250, 2250)["name"], "1:1")
+        self.assertIsNone(render.find_format(formats, 1000, 800))
+
+    def test_size_from_the_long_edge(self):
+        self.assertEqual(render.format_size(self.fmt("16:9"), 4000), (4000, 2250))
+        self.assertEqual(render.format_size(self.fmt("1:1"), 3000), (3000, 3000))
+
+    def test_ratio_suffix_without_a_scene(self):
+        """Sidecar -> batch dialog: the suffix from width and height alone."""
+        formats = CFG["output"]["formats"]
+        self.assertEqual([render.ratio_suffix(formats, x, y)
+                          for x, y in ((4000, 2250), (2000, 2000), (1000, 800))],
+                         ["", "_1x1", "_5x4"])
+
+    def test_portrait_refused(self):
+        with self.assertRaises(ValueError):
+            render.format_size({"name": "9:16", "ratio": [9, 16], "suffix": ""}, 4000)
+
+    def test_set_format_and_suffix(self):
+        scene = bpy.data.scenes.new("format test")
+        try:
+            render.set_format(scene, self.fmt("1:1"), 2000)
+            self.assertEqual((scene.render.resolution_x, scene.render.resolution_y), (2000, 2000))
+            self.assertEqual(render.format_suffix(scene, CFG["output"]["formats"]), "_1x1")
+            scene.render.resolution_x, scene.render.resolution_y = 1000, 800    # by hand
+            self.assertEqual(render.format_suffix(scene, CFG["output"]["formats"]), "_5x4")
+        finally:
+            bpy.data.scenes.remove(scene)
+
+    def test_suffix_by_hand_has_at_most_two_digits(self):
+        """Nathan, 18.12.2026: a resolution set by hand gets its aspect ratio as suffix, at
+        most "_XXxYY" - rounded to the nearest such ratio."""
+        scene = bpy.data.scenes.new("format test")
+        try:
+            for (x, y), suffix in (((1001, 800), "_5x4"), ((1006, 1000), "_99x98"),
+                                   ((3990, 1000), "_4x1")):
+                scene.render.resolution_x, scene.render.resolution_y = x, y
+                self.assertEqual(render.format_suffix(scene, CFG["output"]["formats"]), suffix)
+            for y in (800, 1000, 2250):
+                for x in range(y, 3 * y, 7):
+                    scene.render.resolution_x, scene.render.resolution_y = x, y
+                    self.assertRegex(render.format_suffix(scene, CFG["output"]["formats"]),
+                                     r"^(_\d{1,2}x\d{1,2})?$", (x, y))
+        finally:
+            bpy.data.scenes.remove(scene)
+
+    @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
+    def test_template_is_the_format_without_suffix(self):
+        """Old projects and their image names stay as they are."""
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        r = bpy.context.scene.render
+        fmt = render.find_format(CFG["output"]["formats"], r.resolution_x, r.resolution_y)
+        self.assertEqual((fmt["name"], fmt["suffix"]), ("16:9", ""))
+
+
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")
 class TestRenderAll(unittest.TestCase):
     """2 cameras x 2 backgrounds of the template's Test Monkey, tiny renders."""
@@ -389,6 +455,24 @@ class TestRenderAll(unittest.TestCase):
         self.assertEqual(len(written), 4)
         with open(path, "rb") as f:
             self.assertEqual(f.read(8), b"\x89PNG\r\n\x1a\n")
+
+    def test_square_format_gets_its_suffix(self):
+        """1:1 next to 16:9 in the same output folder: own names, square images."""
+        r = self.scene.render
+        saved = r.resolution_x, r.resolution_y
+        try:
+            square = next(f for f in self.cfg["output"]["formats"] if f["name"] == "1:1")
+            render.set_format(self.scene, square, saved[0])
+            written = self.run_all()
+        finally:
+            r.resolution_x, r.resolution_y = saved
+        expected = sorted(self.name(b, c + "_1x1") for b in ("Grey", "Transparent")
+                          for c in ("Front", "Side"))
+        self.assertEqual(sorted(os.path.basename(p) for p in written), expected)
+        with open(written[0], "rb") as f:
+            head = f.read(24)
+        width, height = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+        self.assertEqual(width, height)
 
 
 @unittest.skipUnless(TEMPLATE.is_file(), f"template not found: {TEMPLATE}")

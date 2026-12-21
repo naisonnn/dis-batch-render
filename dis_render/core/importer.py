@@ -57,8 +57,9 @@ def ensure_enabled(module: str) -> None:
     addon_utils.enable(module, default_set=True, persistent=False)
     if not is_available(module):
         raise ImporterUnavailable(
-            f"STEP Importer ({module}) not found. Install it from "
-            "https://extensions.blender.org/add-ons/step-importer/ and enable it."
+            f"STEP Importer ({module}) nicht gefunden. Bitte von "
+            "https://extensions.blender.org/add-ons/step-importer/ installieren und "
+            "aktivieren."
         )
 
 
@@ -146,7 +147,7 @@ def import_step(filepath: str | os.PathLike, cfg: dict, collection=None) -> Impo
     # is .STEP file present?
     filepath = os.path.abspath(filepath)
     if not os.path.isfile(filepath):
-        raise FileNotFoundError(filepath)
+        raise FileNotFoundError(f"STEP-Datei nicht gefunden: {filepath}")
 
     # activate add-on (step-importer)
     module = cfg["module"]                                      # load add-on path from config
@@ -176,12 +177,12 @@ def import_step(filepath: str | os.PathLike, cfg: dict, collection=None) -> Impo
 
     # check import result
     if "FINISHED" not in result:
-        raise RuntimeError(f"STEP import failed ({result}): {filepath}")
+        raise RuntimeError(f"STEP-Import fehlgeschlagen ({result}): {filepath}")
 
     # check on newly added object(s)
     new_objects = [o for o in bpy.data.objects if o not in before]
     if not new_objects:
-        raise RuntimeError(f"STEP import created no objects: {filepath}")
+        raise RuntimeError(f"Die STEP-Datei enthält keine Teile: {filepath}")
 
     # get root object, pack result into a ImportResult object
     stem = os.path.splitext(os.path.basename(filepath))[0]

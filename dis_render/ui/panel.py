@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from ..core import config, importer
-from . import batch, material_check, operators
+from . import batch, material_check, operators, output_format
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -43,6 +43,9 @@ class DISRENDER_PT_main(bpy.types.Panel):
                 op = row.operator("dis_render.turn_product", text=f"{axis} "
                                                              f"{degrees:+d}°")
                 op.axis, op.degrees = axis, degrees
+
+        # image format: aspect ratio and long edge
+        output_format.draw(layout, context)
 
         # material check: parts to check, selected part
         todo = material_check.draw(layout, context)
