@@ -71,6 +71,8 @@ class TestDefaults(unittest.TestCase):
         for key in ("name", "suffix"):
             self.assertEqual(len({f[key] for f in formats}), len(formats))
         self.assertIn("{format}", self.cfg["naming"]["render_file"])
+        self.assertEqual(self.cfg["naming"]["sidecar_file"].format(article="a", revision="b"),
+                         "a_b.json")
         self.assertLess(self.cfg["output"]["long_edge_min"], 4000)
         self.assertGreaterEqual(self.cfg["output"]["long_edge_max"], 4000)
 

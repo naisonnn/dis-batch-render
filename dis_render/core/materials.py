@@ -151,6 +151,7 @@ def propose(objects, rules: list[Rule], fallback: str | None = None) -> list[Pro
 # === the check by hand: custom properties on every part, saved with the project ===
 CHECK_KEY = "dis_render_check"          # slot indices whose material should be checked
 ORIGINAL_KEY = "dis_render_original"    # slot index (as text) -> name of the imported mat
+CHOICE_KEY = "dis_render_choice"        # slot index (as text) -> preset chosen by hand
 
 
 # === put a material into a slot ===
@@ -223,10 +224,44 @@ def original_material(obj: bpy.types.Object, slot: int) -> bpy.types.Material | 
 
 # === the user's choice: one material for this slot of all objects of a part ===
 def assign(objects, slot: int, material: bpy.types.Material) -> None:
-    """Set the slot of every object to `material` and take it off the check list."""
+    """Set the slot of every object to `material`, take it off the check list
+    and remember the choice for the sidecar ("" = back to the original)."""
     for obj in objects:
+        choice = "" if material == original_material(obj, slot) else material.name
         _set_slot(obj, slot, material)
         _set_check(obj, slot, False)
+        if CHOICE_KEY not in obj:
+            obj[CHOICE_KEY] = {}
+        obj[CHOICE_KEY][str(slot)] = choice
+
+
+# === the choices by hand of all parts, for the sidecar ===
+def choices(objects) -> dict[str, dict[str, str]]:
+    """Part name -> {slot index as text: preset name or "" for the original}; each
+    part once, sorted by name."""
+    found = {}
+    for obj in objects:
+        if CHOICE_KEY in obj:
+            found.setdefault(part_name(obj), obj[CHOICE_KEY].to_dict())
+    return dict(sorted(found.items()))
+
+
+# === choices by hand from an earlier revision ===
+def apply_choices(objects, choices: dict, library: dict) -> int:
+    """Assign every choice whose part and slot exist among `objects`; a preset must be
+    in `library`, "" needs the part's original. Returns the number of slots set."""
+    count = 0
+    for part, slots in choices.items():
+        objs = part_objects(objects, part)
+        for slot_text, name in slots.items():
+            slot = int(slot_text)
+            if not objs or slot >= max(1, len(objs[0].material_slots)):
+                continue            # part or slot gone in this revision
+            material = library.get(name) if name else original_material(objs[0], slot)
+            if material is not None:
+                assign(objs, slot, material)
+                count += 1
+    return count
 
 
 # === preset materials from the library .blend, reusing those already in the file ===

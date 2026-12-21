@@ -344,6 +344,13 @@ class TestFormat(unittest.TestCase):
         self.assertEqual(render.format_size(self.fmt("16:9"), 4000), (4000, 2250))
         self.assertEqual(render.format_size(self.fmt("1:1"), 3000), (3000, 3000))
 
+    def test_ratio_suffix_without_a_scene(self):
+        """Sidecar -> batch dialog: the suffix from width and height alone."""
+        formats = CFG["output"]["formats"]
+        self.assertEqual([render.ratio_suffix(formats, x, y)
+                          for x, y in ((4000, 2250), (2000, 2000), (1000, 800))],
+                         ["", "_1x1", "_5x4"])
+
     def test_portrait_refused(self):
         with self.assertRaises(ValueError):
             render.format_size({"name": "9:16", "ratio": [9, 16], "suffix": ""}, 4000)

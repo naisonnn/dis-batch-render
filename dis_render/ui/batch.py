@@ -10,7 +10,7 @@ from pathlib import Path
 
 import bpy
 
-from ..core import config, job, project
+from ..core import config, job, project, sidecar
 from . import operators
 
 
@@ -113,7 +113,8 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
             row.name = found.blend.parent.name
             row.blend, row.article, row.revision = (str(found.blend), found.article,
                                                     found.revision)
-            row.images = "{}/{}".format(*project.image_count(cfg, found))
+            suffix = sidecar.format_suffix(cfg, found)      # 1:1 projects: their own names
+            row.images = "{}/{}".format(*project.image_count(cfg, found, suffix))
         return context.window_manager.invoke_props_dialog(
             self, width=700, confirm_text="Stapel starten"
         )

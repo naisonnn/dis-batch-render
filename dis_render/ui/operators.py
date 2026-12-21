@@ -5,7 +5,7 @@ from pathlib import Path
 
 import bpy
 
-from ..core import catalog, config, job, pipeline, project
+from ..core import catalog, config, job, materials, pipeline, project, sidecar
 from . import image_window
 
 
@@ -55,6 +55,20 @@ def fill_from_product(props, article: str) -> None:
 
 def _product_changed(self, context):
     fill_from_product(self, self.product)
+
+
+# === what a new project took over from an earlier revision ===
+def _taken_text(taken: sidecar.Taken) -> str:
+    """What a new project took over from an earlier revision, for the message."""
+    parts = []
+    if taken.format:
+        r = bpy.context.scene.render
+        parts.append(f"Format {r.resolution_x} × {r.resolution_y}")
+    if taken.orientation:
+        parts.append("Drehung")
+    if taken.materials:
+        parts.append(f"{taken.materials} Materialien")
+    return ", ".join(parts)                 # "" if it looked like the template anyway
 
 
 # === new project: template -> project file -> import -> framing -> materials ===
@@ -112,9 +126,12 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
 
             paths = project.project_paths(cfg, category, article, revision,
                                           self.short_name.strip())
+            # read before create_project: making the same revision again replaces its file
+            previous = sidecar.find_previous(cfg, article)
             step = project.create_project(cfg, paths, bpy.path.abspath(self.step_file),
                                           overwrite=self.overwrite)
             result = pipeline.prepare_product(cfg, step)
+            taken = sidecar.apply(cfg, previous[1]) if previous else None
             project.store_info(bpy.context.scene, article, revision, 
                                self.short_name.strip())
             bpy.ops.wm.save_mainfile()
@@ -129,8 +146,11 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
         # Executing worked fine
         message = (f"Projekt angelegt: {result.parts} Teile, {result.assigned} Materialien "
                    "zugewiesen")
-        if result.uncertain:
-            message += f"; {len(result.uncertain)} Teile bitte unter „Materialien“ prüfen"
+        if taken and _taken_text(taken):
+            message += f"; von {previous[0].revision} übernommen: " + _taken_text(taken)
+        todo = materials.to_check(pipeline.product_root(cfg).children_recursive)
+        if todo:
+            message += f"; {len(todo)} Teile bitte unter „Materialien“ prüfen"
         self.report({"INFO"}, message)
         return {"FINISHED"}
 

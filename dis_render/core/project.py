@@ -182,9 +182,10 @@ def find_projects(cfg: dict, root=None) -> list[ProjectFile]:
 
 
 # === how many final images a project already has ===
-def image_count(cfg: dict, found: ProjectFile) -> tuple[int, int]:
-    """(images already in its output folder, images a full render makes)."""
-    names = render_file_names(cfg, found.article, found.revision)
+def image_count(cfg: dict, found: ProjectFile, format_suffix: str = "") -> tuple[int, int]:
+    """(images already in its output folder, images a full render makes) - for the
+    image format with this file name suffix."""
+    names = render_file_names(cfg, found.article, found.revision, format_suffix)
     output = found.blend.parent / cfg["folders"]["output"]
     return sum((output / name).is_file() for name in names), len(names)
 

@@ -208,9 +208,14 @@ def set_format(scene: bpy.types.Scene, fmt: dict, long_edge: int) -> None:
 
 
 def format_suffix(scene: bpy.types.Scene, formats: list) -> str:
-    """File name suffix of the scene's format; for a resolution set by hand its aspect
-    ratio, reduced and rounded to at most two digits each, e.g. 1001 x 800 -> "_5x4"."""
-    x, y = scene.render.resolution_x, scene.render.resolution_y
+    """File name suffix of the scene's format (ratio_suffix)."""
+    return ratio_suffix(formats, scene.render.resolution_x, scene.render.resolution_y)
+
+
+def ratio_suffix(formats: list, x: int, y: int) -> str:
+    """File name suffix of the format of an x by y image; for a resolution set by hand
+    its aspect ratio, reduced and rounded to at most two digits each, e.g. 1001 x 800
+    -> "_5x4"."""
     fmt = find_format(formats, x, y)
     if fmt:
         return fmt["suffix"]

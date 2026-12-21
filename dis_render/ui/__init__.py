@@ -1,5 +1,9 @@
 """N-panel assistant: Projekt → Import → Materialien → Kontrolle → Rendern (UI texts in
 German)."""
+
+import bpy
+
+from ..core import sidecar
 from . import batch, material_check, operators, output_format, panel
 
 _modules = (operators, material_check, batch, output_format, panel)
@@ -8,8 +12,11 @@ _modules = (operators, material_check, batch, output_format, panel)
 def register():
     for module in _modules:
         module.register()
+    bpy.app.handlers.save_post.append(sidecar.on_save)      # sidecar follows every save
 
 
 def unregister():
+    if sidecar.on_save in bpy.app.handlers.save_post:
+        bpy.app.handlers.save_post.remove(sidecar.on_save)
     for module in reversed(_modules):
         module.unregister()

@@ -495,6 +495,44 @@ class TestNewProjectOperator(unittest.TestCase):
         self.assertEqual(project.read_info(bpy.context.scene),        # stored for the render job
                          {"article": "931-S7-09-00026", "revision": "B-01", "short_name": "FaradayCup_30mm"})
 
+    def test_new_revision_takes_over_the_sidecar(self):
+        """Nathan, 18.12.2026: turn, material by hand and format of B-01 go to C-01 by
+        themselves (sidecar written on saving, DESIGN D13)."""
+        from dis_render.core import materials, sidecar
+        cfg = config.get()
+        self.assertEqual(self.run_op(), {"FINISHED"})
+        bpy.ops.dis_render.turn_product(axis="Z", degrees=90)
+        root = pipeline.product_root(cfg)
+        part = materials.part_name(sorted((o for o in root.children_recursive if o.type == "MESH"),
+                                          key=lambda o: o.name)[0])
+        bpy.ops.dis_render.set_material(part=part, slot=0, material="Copper Dark")
+        bpy.context.scene.dis_render_format = "1:1"
+        bpy.ops.wm.save_mainfile()
+        saved = sidecar.read(sidecar.path_for(cfg, self.blend.parent, "931-S7-09-00026", "B-01"))
+        self.assertEqual(saved["resolution"], [4000, 4000])
+        self.assertEqual(saved["materials"], {part: {"0": "Copper Dark"}})
+        orientation = root.matrix_world.to_3x3().normalized().to_quaternion()
+
+        self.assertEqual(self.run_op(revision="C-01"), {"FINISHED"})
+        scene = bpy.context.scene
+        self.assertEqual((scene.render.resolution_x, scene.render.resolution_y), (4000, 4000))
+        root = pipeline.product_root(cfg)
+        turned = root.matrix_world.to_3x3().normalized().to_quaternion()
+        self.assertLess(turned.rotation_difference(orientation).angle, 1e-5)
+        objs = materials.part_objects(root.children_recursive, part)
+        self.assertEqual({o.material_slots[0].material.name for o in objs}, {"Copper Dark"})
+        self.assertNotIn(part, materials.to_check(root.children_recursive))
+        c01 = sidecar.path_for(cfg, Path(bpy.data.filepath).parent, "931-S7-09-00026", "C-01")
+        self.assertEqual(sidecar.read(c01)["materials"], {part: {"0": "Copper Dark"}})
+
+    def test_taken_text(self):
+        from dis_render.core import sidecar
+        ops = dis_render.ui.operators
+        self.assertEqual(ops._taken_text(sidecar.Taken()), "")
+        bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 4000, 4000
+        self.assertEqual(ops._taken_text(sidecar.Taken(format=True, orientation=True, materials=3)),
+                         "Format 4000 × 4000, Drehung, 3 Materialien")
+
     def test_existing_project_needs_the_checkbox(self):
         self.run_op()
         self.assertRefused("gibt es schon")
