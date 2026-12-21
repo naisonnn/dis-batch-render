@@ -74,6 +74,13 @@ class TestDefaults(unittest.TestCase):
         self.assertEqual(self.cfg["naming"]["sidecar_file"].format(article="a", revision="b"),
                          "a_b.json")
         self.assertLess(self.cfg["output"]["long_edge_min"], 4000)
+
+    def test_examples_fit_their_patterns(self):
+        """The examples in the error messages must be valid input themselves."""
+        naming = self.cfg["naming"]
+        for key in ("article", "revision", "short_name"):
+            with self.subTest(key=key):
+                self.assertRegex(naming[f"{key}_example"], naming[f"{key}_pattern"])
         self.assertGreaterEqual(self.cfg["output"]["long_edge_max"], 4000)
 
     def test_patterns(self):

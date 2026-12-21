@@ -36,7 +36,7 @@ def world_points(objects) -> np.ndarray:
     arrays = [world_vertices(obj, depsgraph) for obj in objects if obj.type == "MESH"]
     points = np.concatenate(arrays) if arrays else np.empty((0, 3))
     if len(points) == 0:
-        raise ValueError("No mesh vertices found to measure")
+        raise ValueError("Keine Geometrie zum Vermessen gefunden")
     return points 
 
 
@@ -146,7 +146,7 @@ def frame_all(root: bpy.types.Object, scene: bpy.types.Scene, cameras: list,
     Returns {camera name: (width, height) share} for log and sidecar."""
     aspect = scene.render.resolution_x / scene.render.resolution_y
     if aspect < 1:
-        raise ValueError("Framing needs a landscape image (width >= height)")
+        raise ValueError("Die Rahmung braucht Quer- oder Quadratformat (Breite ≥ Höhe)")
     points = world_points([root, *root.children_recursive])
     depsgraph = bpy.context.evaluated_depsgraph_get()
 

@@ -45,7 +45,7 @@ def set_background(template: dict, backgrounds: list, name: str) -> None:
     """Select a background by name (cfg["backgrounds"], e.g. "Grey") in the template."""
     index = next((b["index"] for b in backgrounds if b["name"] == name), None)
     if index is None:
-        raise ValueError(f"Unknown background {name!r}")
+        raise ValueError(f"Unbekannter Hintergrund „{name}“")
     cyclorama = bpy.data.objects[template["cyclorama"]]
     mod = cyclorama.modifiers[template["background_modifier"]]
     getattr(mod.properties.inputs, template["background_socket"]).value = index
@@ -122,7 +122,8 @@ def _mean_product_brightness(result: bpy.types.Image, scene: bpy.types.Scene,
     px = px.reshape(-1, 4)
     product = px[px[:, 3] > 0.99, :3]       # transarent background: only the product is opaque
     if len(product) == 0:
-        raise ValueError("No opaque product pixels - is the transparent background set?")
+        raise ValueError("Keine Produktpixel gefunden – ist der transparente Hintergrund "
+                         "gesetzt?")
     return float(product.mean())
 
 
@@ -197,7 +198,8 @@ def format_size(fmt: dict, long_edge: int) -> tuple[int, int]:
     """(width, height) in pixels: the long edge is the width (landscape or square)."""
     w, h = fmt["ratio"]
     if w < h:
-        raise ValueError(f"Format {fmt['name']}: framing needs width >= height")
+        raise ValueError(f"Format {fmt['name']}: Die Rahmung braucht Quer- oder "
+                         "Quadratformat (Breite ≥ Höhe)")
     return long_edge, round(long_edge * h / w)
 
 

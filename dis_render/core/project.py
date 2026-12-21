@@ -64,11 +64,11 @@ def check_ids(naming: dict, article: str, revision: str) -> None:
     """Raise ValueError with a readable message if the article number or revision does not
     fit cfg["naming"]."""
     if not re.fullmatch(naming["article_pattern"], article):
-        raise ValueError(f"Article number {article!r} does not match "
-                         f"{naming['article_pattern']}")
+        raise ValueError(f"Artikelnummer „{article}“ ist ungültig, "
+                         f"Beispiel: {naming['article_example']}")
     if not re.fullmatch(naming["revision_pattern"], revision):
-        raise ValueError(f"Revision {revision!r} does not match "
-                         f"{naming['revision_pattern']}")
+        raise ValueError(f"Revision „{revision}“ ist ungültig, "
+                         f"Beispiel: {naming['revision_example']}")
 
 
 # === category folder of an article ===
@@ -81,8 +81,8 @@ def find_category_folder(root, article: str, pattern: str) -> Path | None:
         if folder.is_dir() and match and match.group(1) == article[:3]:
             found.append(folder)
     if len(found) > 1:
-        raise ValueError(f"Several category folders for {article[:3]}: "
-                         f"{[f.name for f in found]}")
+        raise ValueError(f"Mehrere Kategorieordner für {article[:3]}: "
+                         + ", ".join(f.name for f in found))
     return found[0] if found else None
 
 
@@ -103,8 +103,8 @@ def project_paths(cfg: dict, category_folder, article: str, revision: str,
     naming, folders = cfg["naming"], cfg["folders"]
     check_ids(naming, article, revision)
     if not re.fullmatch(naming["short_name_pattern"], short_name):
-        raise ValueError(f"Short name {short_name!r} does not match "
-                         f"{naming['short_name_pattern']}")
+        raise ValueError(f"Kurzname „{short_name}“ ist ungültig, "
+                         f"Beispiel: {naming['short_name_example']}")
     folder = Path(category_folder) / naming["project_folder"].format(
         article=article, revision=revision, short_name=short_name)
     return ProjectPaths(
@@ -124,9 +124,9 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
     unless `overwrite`. 
     Returns the .STEP file inside the project."""
     if not Path(step_file).is_file():
-        raise FileNotFoundError(f".STEP file not found: {step_file}")
+        raise FileNotFoundError(f"STEP-Datei nicht gefunden: {step_file}")
     if paths.blend.exists() and not overwrite:
-        raise FileExistsError(f"Project file already exists: {paths.blend}")
+        raise FileExistsError(f"Projektdatei gibt es schon: {paths.blend}")
     for folder in (paths.output, paths.objects, paths.sequences):
         folder.mkdir(parents=True, exist_ok=True)
     step_copy = paths.objects / Path(step_file).name

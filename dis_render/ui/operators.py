@@ -1,6 +1,7 @@
 """Operators of the assistant (UI texts in German)."""
 
 # === imports ===
+import traceback
 from pathlib import Path
 
 import bpy
@@ -24,7 +25,7 @@ def load_catalog() -> None:
         try:
             _catalog["products"] = catalog.read_products(_catalog["file"], cfg)
         except Exception as error:      # changed headers, broken file, openpyxl missing
-            _catalog["error"] = str(error)
+            _catalog["error"] = job.error_text(error)
 
     items = [(NO_PRODUCT, "- von Hand eingeben -", "Artikelnummer und Revision tippen")]
     category = None
@@ -139,8 +140,9 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
             self.report({"ERROR"}, "Das Projekt gibt es schon. Zum Ersetzen "
                                     "„Vorhandenes Projekt ersetzen“ ankreuzen.")
             return {"CANCELLED"}
-        except (ValueError, FileNotFoundError) as e:
-            self.report({"ERROR"}, str(e))
+        except Exception as error:      # every failure as a message, not a Python error
+            traceback.print_exc()           # details in the system console
+            self.report({"ERROR"}, job.error_text(error))
             return {"CANCELLED"}
 
         # Executing worked fine
@@ -228,7 +230,7 @@ def _poll_job():
         _job["progress"] = job.Progress("cancelled", p.done, p.total, "Abgebrochen")
     elif process.returncode != 0 and p.state != "error":
         _job["progress"] = job.Progress("error", p.done, p.total, 
-        f"Exit code {process.returncode}")
+        f"Blender beendet mit Code {process.returncode}")
     _job["process"] = None
     if _job["progress"].state == "done" and _job["sheet"]:
         image_window.show_image(_job["sheet"], SHEET_IMAGE)     # pops up by itself

@@ -63,15 +63,15 @@ class Rule:
         """Build a rule from one [[materials.rules]] table of the configuration."""
         unknown = set(entry) - {f.name for f in fields(cls)}
         if unknown:                                 # catches typos (e.g. "saturaton")
-            raise ValueError(f"Material rule {entry.get('id')!r}: "
-                             f"unknown keys {sorted(unknown)}")
+            raise ValueError(f"Materialregel „{entry.get('id')}“: unbekannte Schlüssel "
+                             + ", ".join(sorted(unknown)))
         values = dict(entry)                        # copy: leave the configuration unchanged
         if "name" in values:
             try:
                 values["name"] = re.compile(values["name"])
             except re.error as e:
-                raise ValueError(f"Material rule {entry['id']!r}: "
-                                 f"invalid name pattern: {e}") from e
+                raise ValueError(f"Materialregel „{entry['id']}“: "
+                                 f"ungültiges Namensmuster: {e}") from e
         for key in ("hue", "saturation", "value", "rgb"):
             if key in values:
                 values[key] = tuple(values[key])    # TOML arrays arrive as lists
@@ -186,7 +186,8 @@ def apply(proposals: list[Proposal], library: dict[str, bpy.types.Material]) -> 
     Returns the number of changed slots."""
     missing = {p.material for p in proposals if p.material} - set(library)
     if missing:                                     # check first: change all slots or none
-        raise KeyError(f"Presets missing in the material library: {sorted(missing)}")
+        raise ValueError("Presets fehlen in der Materialbibliothek: "
+                         + ", ".join(sorted(missing)))
     changed = 0
     for p in proposals:
         if ORIGINAL_KEY not in p.obj:
@@ -275,7 +276,7 @@ def load_library(path, names: list[str]) -> dict[str, bpy.types.Material]:
         with bpy.data.libraries.load(str(path), link=False) as (data_from, data_to):
             absent = set(missing) - set(data_from.materials)
             if absent:
-                raise KeyError(f"Presets missing in {path}: {sorted(absent)}")
+                raise ValueError(f"Presets fehlen in {path}: " + ", ".join(sorted(absent)))
             data_to.materials = missing
         library.update({m.name: m for m in data_to.materials})
     return library

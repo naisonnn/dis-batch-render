@@ -106,6 +106,21 @@ class TestCheckIds(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     project.check_ids(self.naming, article, revision)
 
+    def test_messages_in_german_with_an_example(self):
+        """Colleagues without Blender experience read these in the panel: no regex."""
+        for article, revision, words in (("931-S7-09-0026", "B-01", ("Artikelnummer", "931-S7-09-00026")),
+                                         ("931-S7-09-00026", "B01", ("Revision „B01“", "B-01"))):
+            with self.subTest(article=article, revision=revision):
+                with self.assertRaises(ValueError) as ctx:
+                    project.check_ids(self.naming, article, revision)
+                for word in words:
+                    self.assertIn(word, str(ctx.exception))
+                self.assertNotIn("\\d", str(ctx.exception))
+        with self.assertRaises(ValueError) as ctx:
+            project.project_paths(CFG, "C:/x", "931-S7-09-00026", "B-01", "Faraday Cup")
+        self.assertIn("Kurzname „Faraday Cup“", str(ctx.exception))
+        self.assertIn("FaradayCup_30mm", str(ctx.exception))
+
 
 class TestFindCategoryFolder(unittest.TestCase):
     pattern = CFG["naming"]["category_folder_pattern"]

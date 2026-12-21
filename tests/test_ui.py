@@ -335,6 +335,18 @@ class TestMaterialCheck(unittest.TestCase):
             bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0, material="Gold")
         self.assertEqual(self.magnet.material_slots[0].material.name, "Stainless Steel.001")
 
+    def test_preset_missing_in_the_library_is_a_message(self):
+        presets = config.get()["materials"]["presets"]
+        presets.append("Gold")
+        try:
+            with self.assertRaises(RuntimeError) as ctx:      # report({"ERROR"}) in a script
+                bpy.ops.dis_render.set_material(part="Magnet NE1000", slot=0, material="Gold")
+        finally:
+            presets.remove("Gold")
+        self.assertIn("Presets fehlen", str(ctx.exception))
+        self.assertNotIn("Traceback", str(ctx.exception))
+        self.assertEqual(self.magnet.material_slots[0].material.name, "Stainless Steel.001")
+
     def test_show_needs_a_3d_view(self):
         self.assertFalse(bpy.ops.dis_render.show_part.poll())     # background: no 3D view
         self.assertIsNone(self.mc.shown_part(bpy.context, list(self.collection.all_objects)))
@@ -538,6 +550,20 @@ class TestNewProjectOperator(unittest.TestCase):
         self.assertRefused("gibt es schon")
         self.assertEqual(self.run_op(overwrite=True), {"FINISHED"})
 
+    def test_every_failure_is_a_message(self):
+        """Importer missing, import failed, anything unexpected: a message in the status
+        bar, no Python error box."""
+        from unittest import mock
+        for error, text in ((RuntimeError("STEP-Import fehlgeschlagen ({'CANCELLED'}): x"),
+                             "STEP-Import fehlgeschlagen"),
+                            (KeyError("Target Cameras"), "KeyError: 'Target Cameras'")):
+            with self.subTest(error=error):
+                with mock.patch("dis_render.core.pipeline.prepare_product", side_effect=error):
+                    with self.assertRaises(RuntimeError) as ctx:      # report({"ERROR"}) in a script
+                        self.run_op(overwrite=True)
+                self.assertIn(text, str(ctx.exception))
+                self.assertNotIn("Traceback", str(ctx.exception))
+
     def test_blanks_around_input_are_ignored(self):
         self.assertEqual(self.run_op(article=" 931-S7-09-00026 ", revision="B-01\n"), {"FINISHED"})
 
@@ -545,7 +571,7 @@ class TestNewProjectOperator(unittest.TestCase):
         self.assertRefused("931-S7-09-0026", article="931-S7-09-0026")
         self.assertRefused("Faraday Cup", short_name="Faraday Cup")
         self.assertRefused("999", article="999-S7-09-00001")
-        self.assertRefused("not found", step_file=os.path.join(self.tmp.name, "missing.step"))
+        self.assertRefused("STEP-Datei nicht gefunden", step_file=os.path.join(self.tmp.name, "missing.step"))
         self.assertEqual(list((Path(self.tmp.name) / "931_Faraday_Cups").iterdir()), [])
 
 
