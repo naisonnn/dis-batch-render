@@ -18,7 +18,7 @@ from pathlib import Path
 
 import bpy
 
-from . import config, contact_sheet, cut, render
+from . import config, contact_sheet, cut, render, turntable
 
 
 # === contact sheet: render into a temporary folder, then one labelled image ===
@@ -115,6 +115,12 @@ def main(argv: list[str] | None = None) -> None:
             _setup(scene, cfg, job, log)
             if "contact_sheet" in job:
                 written = _contact_sheet(scene, cfg, job, log)
+            elif job.get("turntable"):
+                videos = turntable.render_turntable(
+                    scene, cfg, os.path.dirname(bpy.data.filepath), job["article"],
+                    job["revision"], log=log)
+                log(f"done: {len(videos)} videos")
+                return
             else:
                 written = render.render_all(
                     scene, cfg, job["out_dir"], job["article"], job["revision"],

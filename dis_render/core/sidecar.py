@@ -12,7 +12,7 @@ import bpy
 from bpy.app.handlers import persistent
 from mathutils import Matrix
 
-from . import config, cut, materials, pipeline, project, render
+from . import config, cut, materials, pipeline, project, render, turntable
 
 VERSION = 1     # raise when the layout changes
 
@@ -33,6 +33,9 @@ def collect(cfg: dict, scene: bpy.types.Scene) -> dict:
     settings = cut.read(scene)
     if settings:
         data["cut"] = settings
+    if turntable.KEY in scene:              # changed in the panel, else the defaults
+        data["turntable"] = turntable.read(scene, cfg["turntable"])
+
     try:
         root = pipeline.product_root(cfg)
     except (KeyError, ValueError):          # no product yet
@@ -94,6 +97,7 @@ class Taken:
     orientation: bool = False               # product turned like before
     materials: int = 0                      # slots set as chosen by hand before
     cut: bool = False                       # cut view set like before
+    turntable: bool = False                 # turntable set like before
 
 
 def apply(cfg: dict, data: dict) -> Taken:
@@ -116,6 +120,9 @@ def apply(cfg: dict, data: dict) -> Taken:
     if data.get("cut"):
         cut.store(scene, data["cut"])
         taken.cut = True
+    if data.get("turntable"):
+        turntable.store(scene, data["turntable"])
+        taken.turntable = True
     if data.get("materials"):
         library = materials.load_library(
             config.package_path(cfg["paths"]["material_library"]),

@@ -71,6 +71,8 @@ def _taken_text(taken: sidecar.Taken) -> str:
         parts.append(f"{taken.materials} Materialien")
     if taken.cut:
         parts.append("Schnitt")
+    if taken.turntable:
+        parts.append("Turntable")
     return ", ".join(parts)                 # "" if it looked like the template anyway
 
 
@@ -188,13 +190,18 @@ class DISRENDER_OT_turn_product(bpy.types.Operator):
 
 # === the running render job (one at a time) and the timer that watches it ===
 _job = {"process": None, "log": None, "progress": None, "cancelled": False, 
-        "sheet": None}
+        "sheet": None, "turntable": False}
 SHEET_IMAGE = "Kontaktabzug"        # name of the image in Blender's Image Editor
 
 
 def is_contact_sheet_job() -> bool:
     """Is the running (or last) job a contact sheet? - for the panel."""
     return _job["sheet"] is not None
+
+
+def is_turntable_job() -> bool:
+    """Is the running (or last) job a turntable? - for the panel."""
+    return _job["turntable"]
 
 
 def contact_sheet_file(scene: bpy.types.Scene) -> Path | None:
@@ -262,7 +269,7 @@ def _start_job(context, fields: dict, sheet: str | None = None) -> None:
     _job.update(process=job.start(bpy.data.filepath, data,
                                   str(folder / cfg["render"]["job_file"])),
                 log=str(log_path), progress=job.Progress("starting", 0, 0, ""),
-                cancelled=False, sheet=sheet)
+                cancelled=False, sheet=sheet, turntable="turntable" in fields)
     bpy.app.timers.register(_poll_job, first_interval=1.0, persistent=True) 
 
 
@@ -273,12 +280,17 @@ class DISRENDER_OT_render(bpy.types.Operator):
     bl_idname = "dis_render.render"
     bl_label = "Rendern"
     
-    cut_only: bpy.props.BoolProperty(options={"SKIP_SAVE"}) # only the cut views
+    cut_only: bpy.props.BoolProperty(options={"SKIP_SAVE"})     # only the cut views
+    turntable: bpy.props.BoolProperty(options={"SKIP_SAVE"})    # the turntable instead
 
     @classmethod
     def description(cls, context, properties):
         if properties.cut_only:
             return "Nur die Schnittbilder des Projekts rendern (je Hintergrund ein Bild)"
+        if properties.turntable:
+            return (f"Eine Umdrehung des Produkts rendern "
+                    f"({config.get()['turntable']['frames']} Bilder) und als Video "
+                    "speichern. Dauer meist > 1 h")
         return " ".join(cls.__doc__.split())        # docstring without line breaks
 
     @classmethod
@@ -291,8 +303,11 @@ class DISRENDER_OT_render(bpy.types.Operator):
         fields = {"out_dir": str(output)}
         if self.cut_only:
             fields["cut_only"] = True
+        if self.turntable:
+            fields["turntable"] = True
         _start_job(context, fields)
-        self.report({"INFO"}, "Schnitt-Rendern gestartet" if self.cut_only
+        self.report({"INFO"}, "Turntable-Rendern gestartet" if self.turntable 
+                    else "Schnitt-Rendern gestartet" if self.cut_only
                     else "Rendern gestartet")
         return {"FINISHED"}
 

@@ -197,6 +197,19 @@ class TestCollectAndApply(unittest.TestCase):
         taken = sidecar.apply(CFG, sidecar.collect(CFG, self.scene))
         self.assertEqual((taken.format, taken.orientation, taken.materials), (False, False, 0))
 
+    def test_turntable_is_kept_and_taken_over(self):
+        from dis_render.core import turntable
+        self.assertNotIn("turntable", sidecar.collect(CFG, self.scene))        # only the defaults
+        settings = {"camera": "Front", "background": "Blue", "format": "16:9"}
+        turntable.store(self.scene, settings)
+        data = json.loads(json.dumps(sidecar.collect(CFG, self.scene)))
+        self.assertEqual(data["turntable"], settings)
+        del self.scene[turntable.KEY]
+        taken = sidecar.apply(CFG, data)
+        self.assertTrue(taken.turntable)
+        self.assertEqual(turntable.read(self.scene, CFG["turntable"]), settings)
+        del self.scene[turntable.KEY]
+
     def test_cut_is_kept_and_taken_over(self):
         from dis_render.core import cut
         settings = cut.settings_for(CFG["cut"], "quarter", "right")

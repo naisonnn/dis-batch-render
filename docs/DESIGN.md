@@ -39,7 +39,7 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 - **Schnittansichten** („Cut“; bisher manuell mit Boolean-„Cut Object“, Ausgabe z. B. in `Medien-Output/Cut_Top_Right/…_Cut.png`) → umgesetzt in v0.2, §16.
 
 ### v0.3
-- **Turntables**: Vorlage hat bereits Frames 1–300 @ 60 fps (= 5 s). Bildsequenz nach `Render/`, MP4 nach `Medien-Output/` (bisherige Beispiele: `…-Rotation.mp4`).
+- **Turntables**: Vorlage hat bereits Frames 1–300 @ 60 fps (= 5 s). Bildsequenz nach `Render/`, MP4 nach `Medien-Output/` (bisherige Beispiele: `…-Rotation.mp4`) → §17, in Arbeit.
 
 ### Später / nice to have
 - Stapelliste aus Katalogspalte „Rendering yes/no?“ (Projekt-Scope enthält „edit actual renderings from all products“).
@@ -69,6 +69,7 @@ Hauptschmerzpunkte: Platzierung/Rahmung, Materialzuordnung (v. a. Stahl vs. Kera
 | D16 | Konventionen: Code, Bezeichner, Commits **Englisch**; UI-Texte **Deutsch**; Kommunikation mit Nathan Deutsch | Nutzer sind deutschsprachig; Code bleibt international lesbar. (Annahme – änderbar.) **Fehlermeldungen** (Nathan, 21.12.2026): Texte, die ein Nutzer auslösen kann, stehen deutsch direkt im `raise` in `core` – mit Beispiel statt Regex (`naming.article_example` usw., ein Test prüft, dass die Beispiele zu den Mustern passen), Namen in „…“, Listen per `", ".join`. Reine Entwicklerfehler (Vorlage/Code kaputt) bleiben englisch. `job.error_text`: `ValueError`/`OSError`/`RuntimeError` = eigene Meldung, wird so angezeigt; alles andere mit Typ („KeyError: 'revision'“). Deshalb fehlende Presets als `ValueError`, nicht `KeyError` (dessen `str()` setzt Hochkommas). „Neues Projekt …“ fängt jeden Fehler ab (Meldung + Traceback in der Systemkonsole), „Material wählen“ eine unvollständige Bibliothek. Render-Log: erst der Traceback, als letzte Zeile `error: <Text>` – das Panel zeigt nur den Text; Stapel: `project error: <Text>`. |
 | D17 | **Projekt aus beliebiger Blender-Datei starten** (auch „Neu“); das Tool lädt die Studio-Vorlage selbst, speichert sie sofort als Projektdatei und arbeitet erst dann weiter. Vorlage wird **mit der Extension ausgeliefert** (`dis_render/assets/STUDIO_DIS.blend`, Konfig `paths.template` relativ zum Add-on-Ordner, per `config.toml` überschreibbar) (Nathan, 27.11.2026) | Unabhängig vom Pfad `D:MarketingVorlage Produktrendering`; Kollegen haben nach Installation alles. Studio (Lichter + Light Linking, Cylorama, Kameras, Compositor, Render-Einstellungen) nicht per Code nachbauen oder appenden (Szene-/Welt-/Compositor-Einstellungen lassen sich nicht sauber anhängen, Namenskonflikte). |
 | D18 | **Schnittansicht als nicht-destruktiver Boolean auf jedem Teil**, ein gemeinsamer Schneidekasten; Halb- oder Viertelschnitt pro Projekt, eine Kamera × alle Hintergründe, Ausgabe `Medien-Output/Cut/` (Nathan, 21.12.2026; §16) | Kein Duplikat des Produkts in der Datei (Nathan baute bisher eine versteckte „… Cut“-Kopie mit angewendetem Boolean); Schnitt folgt Drehung und Neu-Import von selbst; Schnittflächen behalten das Teilematerial. |
+| D19 | **Turntable ohne Keyframes**: Der Render-Job dreht das Wurzel-Empty Bild für Bild, danach entstehen die MP4s aus den PNGs; eigene Rahmung über die ganze Umdrehung (Nathan, 22.12.2026; §17) | Projektdatei bleibt unverändert; gleicher Weg wie bei den Bildern (Nachbelichtung, Log, Fortschritt, Abbrechen); weitere Videos lassen sich aus denselben Bildern bauen. |
 
 ## 4. Verifizierte Fakten: `STUDIO_DIS.blend`
 
@@ -459,3 +460,29 @@ Mit `EXEC_DEFAULT` läuft `invoke()` nicht → die Standardwerte aus den Add-on-
 - Auswertung EXACT / MANIFOLD: 931 0,1 / 0,1 s · 922, 921 0,9–1,0 / 0,1 s · 913 (733 Teile) 3,3 / 0,3 s. Render 913 bei 25 %: 5,7 s / 2,5 s. Bilder gleich, Teilezahl weicht um 1–2 ab (deckungsgleiche Flächen an der Mitte).
 - Erste Wahl daher EXACT (Blender-Standard). **Aber:** Einige Zukaufteile sind in der STEP-Datei **nicht geschlossen** (Linear-/Drehdurchführungen CF63/CF40, SHV-Durchführungen, Schrittmotor, Turbopumpe). Daran klassifiziert EXACT innen/außen falsch und behält den Schneidekasten – im Praxistest füllte bei **7 von 28 Produkten** ein riesiger dunkler Kasten das Schnittbild (922-00011, 931-00009/-00011/-00015, 932-00101, 943-00012, Test Bench). Kein einzelner Solver schafft alle: „hole tolerant“ repariert die Durchführungen, lässt aber z. B. das 6-Wege-Kreuz der Test Bench ungeschnitten; MANIFOLD schneidet das Kreuz, lässt aber die SHV-Durchführungen von 922-00011 stehen. → Solver-Kette pro Teil (oben): über alle 28 Produkte **kein Teil übrig**; 99 % der Teile schafft EXACT, der Rest verteilt sich auf hole tolerant (11 Teile) und MANIFOLD (13). Mehrkosten gering (913: 3,5 statt 3,3 s).
 - 931 Viertel rechts und 921 Halb links sehen aus wie Nathans Renderings. Flache Produkte wie 922-00003 (Scheibe, Achse zur Kamera): „vorn“ lässt nur eine dünne Hälfte stehen – dort links/rechts wählen.
+
+## 17. Turntables (v0.3, 22.12.2026)
+
+**Wie Nathan sie bisher gebaut hat** (Probe an 15 Projekten, 23 Sequenzen, 22 Videos):
+- Wurzel-Empty mit zwei Rotations-Keyframes (0° und 360° um Z, Bézier mit Standard-Handles) → **weich angefahren und abgebremst**, in der Mitte 1,8° pro Bild. 300 PNGs, 1080 × 1080 (20 Sequenzen) oder 1920 × 1080 (EBIS, ECRIS, 933-00016), 60 fps.
+- Video: die 300 Bilder **vorwärts und danach rückwärts** (an zwei Videos Bild für Bild geprüft) = 600 Bilder, 10 s, H.264, 10–21 Mbit/s (12–26 MB); Ausnahme Type M mit 14 s. Bei vier Produkten zusätzlich „-komprimiert“: 30 fps, 1,6–2 Mbit/s, 2–3,5 MB.
+- Produkt **mittig** im Bild (nicht auf der 9-%-Linie), Höhe meist 70–85 % des Bildes (nach Augenmaß).
+
+**Entscheidungen (Nathan, 22.12.2026):**
+- Bewegung wie bisher: weich vor und zurück, 10 s.
+- **Ein Hintergrund pro Projekt**, voreingestellt Bright; weitere danach einzeln. Transparent fehlt (MP4 hat keinen Alphakanal).
+- **Kamera pro Projekt** wählbar, voreingestellt Hauptkamera (`Front_Top`).
+- **Bildformat pro Projekt** wählbar (16:9 / 1:1), unabhängig vom Format der Bilder, voreingestellt **16:9**.
+- **Zwei MP4s** aus denselben Bildern: volle Qualität (60 fps, 20 Mbit/s) und `_compressed` (30 fps, 1,6 Mbit/s).
+
+**Annahmen (Claude, änderbar):**
+- Eigener Knopf „Turntable rendern“, nicht Teil von „Alle Bilder rendern“ und (noch) nicht vom Stapel: 922-00003 mit 500 Samples: ≈ 14,5 s pro Bild bei 1920 × 1080 (rund 70 min), ≈ 8 s bei 1080 × 1080 (rund 40 min).
+- Draufsicht nicht wählbar (dreht sich dort nur in der Bildebene). Ohne Schnitt.
+- Namen: `Medien-Output/922-S7-09-00003_B-01_Bright_Front_Top_Rotation.mp4`, dazu `…_Rotation_compressed.mp4`; Bilder in `Render/Bright_Front_Top/0001.png` …, bei 1:1 mit `_1x1` (`…_Rotation_1x1.mp4`, `Bright_Front_Top_1x1/`) (`naming.turntable_file`, `sequence_folder`, `sequence_file`) – so überschreibt ein zweiter Hintergrund den ersten nicht.
+
+**Umsetzung (`core/turntable.py`):**
+- `angle`: 360° · t²(3 − 2t) – dieselbe Kurve wie Nathans Keyframes (Test vergleicht mit Blender).
+- `swept_points`: der Raum, den das Produkt während der Umdrehung braucht. Für jede von 500 Höhenschichten zählt nur der größte Abstand zur Drehachse, als Ring aus 72 Punkten; ≈ 0,02 s statt aller Eckpunkte bei jedem Winkel. Rahmung damit über `placement.frame_top_view` (mittig), höchstens 80 % breit und 75 % hoch; gemessen an Transparent-Bildern: 12,6–87,4 % der Bildhöhe, genau wie berechnet.
+- **Hintergrund-Spot:** „Hintergrundbeleuchtung Objekt-Spot“ steht bei (0; 0; 0), also **im Produkt**. Je nach Winkel verdeckt das Produkt ihn unterschiedlich stark: 931-00015 auf Blue schwankte von 0,46 bis 0,66 (sRGB) – das Video hätte geflackert. Während des Turntables ist die Blocker-Collection dieses Lichts deshalb nur der Hintergrund (Light Linking), danach wieder wie in der Vorlage. Helligkeit jetzt konstant (± 0,001); die Schatten auf dem Boden kommen von anderen Lichtern und bleiben. Bei Einzelbildern unverändert.
+- `encode`: Hilfsszene mit einem Image-Strip im Sequencer, Bilder vorwärts + rückwärts (bei 30 fps jedes zweite), View Transform „Standard“ → Farben wie in den PNGs (Abweichung ≈ 0,002). `alpha_mode = "PREMUL"`: der äußerste Pixelrand der Renderings hat Alpha 0,8–0,97 und ergäbe sonst eine dunkle Kante. ECRIS-Sequenz (1920 × 1080, 300 Bilder): 26 s / 12 s, 24,1 MB / 2,0 MB – wie Nathans Videos.
+- `render_sequence` stellt Drehung, Kamera, Auflösung, Spot und Light Linking im `finally` zurück.

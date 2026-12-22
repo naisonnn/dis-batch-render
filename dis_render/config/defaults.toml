@@ -25,6 +25,10 @@ blend_file = "{article}_{revision}.blend"
 render_file = "{article}_{revision}_{background}_{camera}{format}.png"      # no short name (too long); {format} = suffix of output.formats
 contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
 cut_file = "{article}_{revision}_{background}_{camera}_Cut{format}.png"     # in folder cut.folder of the output folder
+# turntables: images in <folders.sequences>/<sequence_folder>, videos in the output folder; {video} = suffix of turntable.videos
+sequence_folder = "{background}_{camera}{format}"
+sequence_file = "{image:04d}.png"
+turntable_file = "{article}_{revision}_{background}_{camera}_Rotation{format}{video}.mp4"
 sidecar_file = "{article}_{revision}.json"  # next to the project file: orientation, format, materials (D13)
 
 [catalog]
@@ -53,6 +57,7 @@ background_modifier = "GeometryNodes"
 background_socket = "Socket_2"      # Blender 5.2: mod.properties.inputs.Socket_2.value
 camera_target = "Target Cameras"    # never moved – framing only via zoom and shift
 background_spot_target = "Target Background Spot"   # moved for cameras with spot_follows
+background_spot = "Hintergrundbeleuchtung Objekt-Spot"  # stands inside the product; shines through it in turntables
 
 # Order = order in contact sheet and render queue.
 # top_view: framed centred instead of the 9 % bottom rule.
@@ -165,6 +170,29 @@ camera = "ISO_Right"
 name = "front"
 axis = [0, -1]
 camera = "ISO_Left"
+
+# Turntables (DESIGN §17): one turn as image sequence, videos forwards and backwards.
+# camera, background and format are defaults, set per project in the panel.
+[turntable]
+frames = 300                        # images for one turn
+fps = 60                            # speed they are made for: 300 images = 5 s, video 10 s
+short_edge = 1080                   # px: 1:1 -> 1080 x 1080, 16:9 -> 1920 x 1080
+camera = "Front_Top"                # camera suffix
+background = "Bright"
+format = "16:9"                     # name in output.formats
+backgrounds = ["Grey", "Bright", "Blue"]    # choices in the panel; a video cannot be transparent
+width_max = 0.80                    # space the product needs during the whole turn,
+height_max = 0.75                   # centred in the image
+
+[[turntable.videos]]
+suffix = ""                         # full quality
+fps = 60
+bitrate = 20000                     # kbit/s, about 25 MB
+
+[[turntable.videos]]
+suffix = "_compressed"              # small file, e.g. for the website
+fps = 30
+bitrate = 1600                      # about 2 MB
 
 [importer]
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)

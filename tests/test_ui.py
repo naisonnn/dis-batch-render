@@ -4,6 +4,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import bpy
 
@@ -158,6 +159,48 @@ class TestCutBox(unittest.TestCase):
         self.assertEqual(texts()[-1], "Schnitt ausblenden")
 
 
+class TestTurntableBox(unittest.TestCase):
+    """Box "Turntable" (Nathan, 22.12.2026): camera and background per project, own format."""
+
+    def setUp(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        dis_render.register()
+        from dis_render.core import turntable
+        self.turntable, self.scene = turntable, bpy.context.scene
+
+    def tearDown(self):
+        dis_render.unregister()
+        bpy.ops.wm.read_homefile(use_empty=True)
+
+    def values(self):
+        s = self.scene
+        return (s.dis_render_turntable_camera, s.dis_render_turntable_background, s.dis_render_turntable_format)
+
+    def test_defaults_then_choice(self):
+        self.assertEqual(self.values(), ("Front_Top", "Bright", "16:9"))
+        self.assertNotIn(self.turntable.KEY, self.scene)            # looking stores nothing
+        self.scene.dis_render_turntable_background = "Blue"
+        self.scene.dis_render_turntable_format = "1:1"
+        self.scene.dis_render_turntable_camera = "Front"
+        self.assertEqual(self.values(), ("Front", "Blue", "1:1"))
+        self.assertEqual(self.turntable.read(self.scene, config.get()["turntable"]),
+                         {"camera": "Front", "background": "Blue", "format": "1:1"})
+
+    def test_format_of_the_images_stays(self):
+        before = (self.scene.render.resolution_x, self.scene.render.resolution_y)
+        self.scene.dis_render_turntable_format = "1:1"
+        self.assertEqual((self.scene.render.resolution_x, self.scene.render.resolution_y), before)
+
+    def test_no_view_from_above_no_transparent(self):
+        for prop, value in (("camera", "Top"), ("background", "Transparent")):
+            with self.assertRaises(TypeError):
+                setattr(self.scene, f"dis_render_turntable_{prop}", value)
+
+    def test_a_choice_that_is_gone(self):
+        self.turntable.store(self.scene, {"camera": "Back"})        # a camera that is off
+        self.assertEqual(self.scene.dis_render_turntable_camera, "")
+
+
 class TestImageWindow(unittest.TestCase):
     def test_without_windows(self):
         """Background Blender has no user interface: nothing to show, no error, no image loaded."""
@@ -201,11 +244,11 @@ class TestPanelTexts(unittest.TestCase):
     def tearDown(self):
         self.ops._job.update(self.saved)
 
-    def texts(self, running, state, done, total, sheet=None):
+    def texts(self, running, state, done, total, sheet=None, turntable=False):
         from unittest import mock
         from dis_render.core import job
         from dis_render.ui import panel
-        self.ops._job.update(process=object() if running else None, sheet=sheet,
+        self.ops._job.update(process=object() if running else None, sheet=sheet, turntable=turntable,
                              progress=job.Progress(state, done, total, ""))
         layout = mock.MagicMock()
         panel.DISRENDER_PT_main.draw(mock.Mock(layout=layout), bpy.context)
@@ -224,6 +267,12 @@ class TestPanelTexts(unittest.TestCase):
         self.assertIn("Kontaktabzug fertig", texts)
         self.assertNotIn("Ordner öffnen", texts)
         self.assertIn("Fertig: 32 Bilder", self.texts(False, "done", 32, 32))
+
+    def test_turntable(self):
+        self.assertIn("Turntable rendern", self.texts(False, "", 0, 0))
+        self.assertIn("Turntable: 12 von 300 Bildern", self.texts(True, "running", 12, 300, turntable=True))
+        texts = self.texts(False, "done", 300, 300, turntable=True)
+        self.assertIn("Turntable fertig", texts)
 
     def test_format_box_once_after_the_turn_buttons(self):
         texts = self.texts(False, "", 0, 0)
@@ -755,6 +804,22 @@ class TestRenderOperators(unittest.TestCase):
         self.assertEqual((p.state, p.done, p.total), ("done", n, n))
         self.assertEqual([f.name for f in self.paths.output.iterdir()], ["Cut"])
         self.assertEqual(len(list((self.paths.output / "Cut").iterdir())), n)
+
+    def test_turntable(self):
+        """The button starts the turntable job; the images go into Render/, the videos into
+        Medien-Output/."""
+        small = Path(self.tmp.name) / "small.toml"
+        small.write_text("[turntable]\nframes = 3\nshort_edge = 32\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {config.ENV_VAR: str(small)}):     # for the second Blender
+            self.assertEqual(bpy.ops.dis_render.render(turntable=True), {"FINISHED"})
+            self.assertTrue(dis_render.ui.operators.is_turntable_job())
+            p = self.watch()
+        self.assertEqual((p.state, p.done, p.total), ("done", 3, 3))
+        self.assertEqual(sorted(f.name for f in self.paths.output.iterdir()),
+                         ["931-S7-09-00026_B-01_Bright_Front_Top_Rotation.mp4",
+                          "931-S7-09-00026_B-01_Bright_Front_Top_Rotation_compressed.mp4"])
+        images = self.paths.folder / "Render" / "Bright_Front_Top"
+        self.assertEqual(sorted(f.name for f in images.iterdir()), ["0001.png", "0002.png", "0003.png"])
 
     def test_contact_sheet(self):
         """Nathan, 04.12.2026: Grey, all cameras, one PNG in the project folder."""
