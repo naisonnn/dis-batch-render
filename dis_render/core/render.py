@@ -10,7 +10,7 @@ from fractions import Fraction
 import bpy
 import numpy as np
 
-from . import project
+from . import cut, project
 
 # === switch Cycles to one GPU backend, if this PC has such a device ===
 def _enable_gpu(device_type: str) -> bool:
@@ -231,15 +231,22 @@ def ratio_suffix(formats: list, x: int, y: int) -> str:
 
 # === render every enabled camera with every background ===
 def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str, 
-               revision: str, overwrite: bool = True, log=print) -> list[str]:
+               revision: str, overwrite: bool = True, log=print, 
+               cut_only: bool = False) -> list[str]:
     """Final PNGs for all enabled cameras x backgrounds into out_dir, named after
     cfg["naming"]. Existing files are overwritten unless `overwrite=False` (then
     skipped). Transparent's exposure is found once per product at the reference 
     camera. Cameras with `spot_follows` get the background spot moved straight
-    behind the product. Returns the paths written."""
+    behind the product. A project with a cut (core/cut.py) gets its cut views at the
+    end, in the folder cut.folder; `cut_only`: only those. Returns the paths written."""
     os.makedirs(out_dir, exist_ok=True)
-    jobs = [(c, b) for c in cfg["cameras"] if c["enabled"] 
-            for b in cfg["backgrounds"]]
+    settings = cut.read(scene)
+    cut.remove(cfg)                 # a cut shown in the viewport is no normal image
+    jobs = [] if cut_only else [(c, b, False) for c in cfg["cameras"] if c["enabled"]
+                                for b in cfg["backgrounds"]]
+    if settings:
+        cam_cfg = next(c for c in cfg["cameras"] if c["suffix"] == settings["camera"])
+        jobs += [(cam_cfg, b, True) for b in cfg["backgrounds"]]
     spot = scene.objects[cfg["template"]["background_spot_target"]]
     target = scene.objects[cfg["template"]["camera_target"]]
     spot_x = spot.location.x        # position in the file, kept for all other cameras
@@ -254,10 +261,20 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
                 set_background(cfg["template"], cfg["backgrounds"], b["name"])
                 exposures[b["name"]] = auto_exposure(scene, b["auto_exposure"])
                 log(f"{b['name']}: exposure {exposures[b['name']]:+.2f} EV")
-        for i, (cam_cfg, b) in enumerate(jobs, start=1):
-            name = project.render_file_name(cfg["naming"], article, revision,
-                                            b["name"], cam_cfg["suffix"], suffix)
-            path = os.path.join(out_dir, name)
+        for i, (cam_cfg, b, is_cut) in enumerate(jobs, start=1):
+            if is_cut:
+                name = project.cut_file_name(cfg["naming"], article, revision,
+                                             b["name"], cam_cfg["suffix"], suffix)
+                os.makedirs(os.path.join(out_dir, cfg["cut"]["folder"]), exist_ok=True)
+                path = os.path.join(out_dir, cfg["cut"]["folder"], name)
+                if not cut.is_shown(cfg):
+                    whole = cut.apply(cfg, settings)
+                    if whole:
+                        log(f"cut: {len(whole)} parts left whole: {', '.join(whole)}")
+            else:
+                name = project.render_file_name(cfg["naming"], article, revision,
+                                                b["name"], cam_cfg["suffix"], suffix)
+                path = os.path.join(out_dir, name)
             if os.path.exists(path) and not overwrite:
                 log(f"[{i}/{len(jobs)}] exists, skipped: {name}")
                 continue
@@ -271,4 +288,5 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
     finally:
         scene.camera, scene.view_settings.exposure = saved
         spot.location.x = spot_x
+        cut.remove(cfg)
     return written

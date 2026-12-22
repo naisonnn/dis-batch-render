@@ -69,6 +69,8 @@ def _taken_text(taken: sidecar.Taken) -> str:
         parts.append("Drehung")
     if taken.materials:
         parts.append(f"{taken.materials} Materialien")
+    if taken.cut:
+        parts.append("Schnitt")
     return ", ".join(parts)                 # "" if it looked like the template anyway
 
 
@@ -270,6 +272,14 @@ class DISRENDER_OT_render(bpy.types.Operator):
     rendern"""
     bl_idname = "dis_render.render"
     bl_label = "Rendern"
+    
+    cut_only: bpy.props.BoolProperty(options={"SKIP_SAVE"}) # only the cut views
+
+    @classmethod
+    def description(cls, context, properties):
+        if properties.cut_only:
+            return "Nur die Schnittbilder des Projekts rendern (je Hintergrund ein Bild)"
+        return " ".join(cls.__doc__.split())        # docstring without line breaks
 
     @classmethod
     def poll(cls, context):
@@ -278,8 +288,12 @@ class DISRENDER_OT_render(bpy.types.Operator):
 
     def execute(self, context):
         output = Path(bpy.data.filepath).parent / config.get()["folders"]["output"]
-        _start_job(context, {"out_dir": str(output)})
-        self.report({"INFO"}, "Rendern gestartet")
+        fields = {"out_dir": str(output)}
+        if self.cut_only:
+            fields["cut_only"] = True
+        _start_job(context, fields)
+        self.report({"INFO"}, "Schnitt-Rendern gestartet" if self.cut_only
+                    else "Rendern gestartet")
         return {"FINISHED"}
 
 

@@ -9,21 +9,22 @@
 marketing_root = "D:/Marketing"
 template = "assets/STUDIO_DIS.blend"
 material_library = "assets/DIS_Materialbibliothek.blend"
-catalog = []                        # catalog files, the first readable one is used (original, then a copy) – set per machine
-blender = ""                        # empty = the running Blender (bpy.app.binary_path); for external batch runs
+catalog = []                                                                # catalog files, the first readable one is used (original, then a copy) – set per machine
+blender = ""                                                                # empty = the running Blender (bpy.app.binary_path); for external batch runs
 
 [naming]
-article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'  # S7-09 and S7-10 occur
-article_example = "931-S7-09-00026"         # shown in error messages
+article_pattern = '^\d{3}-S7-\d{2}-\d{5}$'                                  # S7-09 and S7-10 occur
+article_example = "931-S7-09-00026"                                         # shown in error messages
 revision_pattern = '^[A-Z]-\d{2}$'
 revision_example = "B-01"
-category_folder_pattern = '^(\d{3})_'       # category folder found by article prefix, e.g. "931_"
+category_folder_pattern = '^(\d{3})_'                                       # category folder found by article prefix, e.g. "931_"
 project_folder = "{article}_{revision}_{short_name}"
-short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'   # e.g. FaradayCup_30mm: letters, digits, _ and -
+short_name_pattern = '^[A-Za-z0-9][A-Za-z0-9_-]*$'                          # e.g. FaradayCup_30mm: letters, digits, _ and -
 short_name_example = "FaradayCup_30mm"
 blend_file = "{article}_{revision}.blend"
-render_file = "{article}_{revision}_{background}_{camera}{format}.png"   # no short name (too long); {format} = suffix of output.formats
+render_file = "{article}_{revision}_{background}_{camera}{format}.png"      # no short name (too long); {format} = suffix of output.formats
 contact_sheet_file = "{article}_{revision}_Contact_Sheet.png"
+cut_file = "{article}_{revision}_{background}_{camera}_Cut{format}.png"     # in folder cut.folder of the output folder
 sidecar_file = "{article}_{revision}.json"  # next to the project file: orientation, format, materials (D13)
 
 [catalog]
@@ -137,6 +138,33 @@ top_view_width_max = 0.60
 top_view_height_max = 0.80
 reference_camera = "Frontansicht"   # slenderness and top-view scale are measured in this view
 top_view_scale = 1.0                # top view width relative to the reference view (922-00003 had ≈ 1.3)
+
+# Cut views (DESIGN §16): half = one side of a plane through the centre taken away,
+# quarter = only the upper half of that side. Set per project in the panel.
+[cut]
+folder = "Cut"                      # subfolder of the output folder
+offset = 0.0001                     # plane moved off the centre (m, product normalised): no faces exactly on it
+# [Boolean solver, hole tolerant], tried per part in this order until its cut is clean:
+# EXACT fails on parts that are not closed (some bought-in parts), see DESIGN §16
+solvers = [["EXACT", false], ["EXACT", true], ["MANIFOLD", false], ["FLOAT", false]]
+cutter_object = "DIS Cut"           # exists only while the cut is shown or rendered
+modifier = "DIS Cut"
+
+# side taken away, as seen from the front camera; axis = [x, y] direction from the centre
+[[cut.sides]]
+name = "left"
+axis = [-1, 0]
+camera = "ISO_Left"                 # camera suffix suggested for this side
+
+[[cut.sides]]
+name = "right"
+axis = [1, 0]
+camera = "ISO_Right"
+
+[[cut.sides]]
+name = "front"
+axis = [0, -1]
+camera = "ISO_Left"
 
 [importer]
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)

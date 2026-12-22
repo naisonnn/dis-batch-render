@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import bpy
 from mathutils import Matrix
 
-from . import config, importer, materials, placement
+from . import config, cut, importer, materials, placement
 
 
 # === what prepare_product did, for the panel's message ===
@@ -27,8 +27,9 @@ def reframe(cfg: dict, root: bpy.types.Object) -> None:
     every enabled camera framed (docs/DESIGN.md §6)."""
     template = cfg["template"]
     floor_z = placement.floor_height(bpy.data.objects[template["cyclorama"]])
-    placement.normalize(root, floor_z, cfg["framing"]["target_size"])
-    placement.frame_all(root, bpy.context.scene, cfg["cameras"], cfg["framing"])
+    with cut.suspended(cfg):    # measure the whole product, not the cut one
+        placement.normalize(root, floor_z, cfg["framing"]["target_size"])
+        placement.frame_all(root, bpy.context.scene, cfg["cameras"], cfg["framing"])
 
 
 # === set up the product in the open project ===

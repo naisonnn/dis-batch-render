@@ -9,12 +9,14 @@ Worker (started by the driver):
     blender -b --factory-startup --python tools/field_test.py -- --worker <file.step> <dir> ...
 
 Per file <out_dir>/<name>/:
-    renders/           Grey + Transparent of every enabled camera (small)
-    contact_sheet.png  Grey, all cameras (+ existing Front_Top of the project, if any)
+    renders/           Grey + Transparent of every enabled camera (small); renders/Cut/:
+                       the same for a half cut on the left (CUT, DESIGN §16)
+    contact_sheet.png  Grey, all cameras + the cut view (+ existing Front_Top, if any)
     <name>.blend       the prepared scene, to open the odd cases
     result.json        parts, times, scale, materials, exposure, framing shares, margins
 <out_dir>/summary.md   one table over all files, deviations marked
 <out_dir>/overview_<n>.png  per product: Front_Top, ISO_Left, Top new | Front_Top existing
+<out_dir>/overview_cut.png  the cut view of every product
 """
 import argparse
 import glob
@@ -32,6 +34,8 @@ ARTICLE = re.compile(r"\d{3}-S7-\d{2}-\d{5}")
 REVISION = re.compile(r"(?<=[-_ ])([A-Z]-\d{2})(?=\b)")
 OVERVIEW_CAMERAS = ("Front_Top", "ISO_Left", "Top")
 ROWS_PER_PAGE = 7
+CUT = ("half", "left")              # cut set on every product (v0.2): shape, side
+CUT_CHANGE_MIN = 0.5                # % of the image that the cut must change, else flagged
 
 
 def parse_args(argv):
@@ -120,11 +124,11 @@ FLAGS = {"bottom": (7.5, 10.5), "width_max": 61.0}
 def write_summary(out_dir: Path):
     results = [json.loads(p.read_text(encoding="utf-8"))
                for p in sorted(out_dir.glob("*/result.json"))]
-    lines = ["| Produkt | Teile | Import s | größte Abm. m | Materialien | unsicher | Transp. EV | Auffällig |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = ["| Produkt | Teile | Import s | größte Abm. m | Materialien | unsicher | Transp. EV | Schnitt s / % | Auffällig |",
+             "|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         if "error" in r:
-            lines.append(f"| {r['name']} | – | – | – | – | – | – | **{r['error']}** |")
+            lines.append(f"| {r['name']} | – | – | – | – | – | – | – | **{r['error']}** |")
             continue
         notes = []
         for cam, m in r["margins"].items():
@@ -140,10 +144,14 @@ def write_summary(out_dir: Path):
                 notes.append(f"{cam} nicht mittig ({left:.0f}/{right:.0f})")
             if top < 1.0 or left < 1.0 or right < 1.0:
                 notes.append(f"{cam} angeschnitten")
+        cut = r.get("cut")
+        if cut and cut["change"] < CUT_CHANGE_MIN:
+            notes.append(f"Schnitt kaum sichtbar ({cut['change']} %)")
+        cut_text = f"{cut['seconds']:.0f} / {cut['change']:.0f}" if cut else "–"
         mats = ", ".join(f"{k} {v}" for k, v in sorted(r["materials"].items(), key=lambda kv: -kv[1])[:4])
         lines.append(f"| {r['name']} | {r['parts']} | {r['import_seconds']:.0f} | "
                      f"{r['largest_dimension']:.3f} | {mats} | {len(r['uncertain'])} | "
-                     f"{r.get('exposure', '–')} | {'; '.join(notes) or '–'} |")
+                     f"{r.get('exposure', '–')} | {cut_text} | {'; '.join(notes) or '–'} |")
     (out_dir / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
@@ -165,6 +173,20 @@ def alpha_margins(path):
     x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
     return [round(v, 1) for v in (x0 / w * 100, (w - 1 - x1) / w * 100, (h - 1 - y1) / h * 100,
                                   y0 / h * 100, (x1 - x0 + 1) / w * 100, (y1 - y0 + 1) / h * 100)]
+
+
+def alpha_change(path_a, path_b):
+    """% of the pixels whose alpha differs clearly between two images of one size."""
+    import bpy
+    import numpy as np
+    alphas = []
+    for path in (path_a, path_b):
+        img = bpy.data.images.load(path, check_existing=False)
+        px = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+        img.pixels.foreach_get(px)
+        bpy.data.images.remove(img)
+        alphas.append(px[3::4])
+    return round(float(np.mean(np.abs(alphas[0] - alphas[1]) > 0.25)) * 100, 2)
 
 
 def scaled_copy(src: str, dst: str, size: tuple[int, int]):
@@ -201,7 +223,7 @@ def worker(args):
     import bpy
     sys.path.insert(0, str(REPO))
     sys.path[:0] = [str(w) for w in sorted((REPO / "dis_render" / "wheels").glob("*.whl"))]
-    from dis_render.core import config, contact_sheet, pipeline, placement, project, render
+    from dis_render.core import config, contact_sheet, cut, pipeline, placement, project, render
 
     step, out = Path(args.paths[0]), Path(args.paths[1])
     renders = out / "renders"
@@ -249,15 +271,33 @@ def worker(args):
     log(f"device: {render.setup_device(scene, cfg['render'])}")
     scene.render.resolution_percentage = args.percent
     scene.cycles.samples = args.samples
-    scene.render.use_persistent_data = False      # True would ignore the background switch (see DESIGN §10)
+    scene.render.use_persistent_data = True       # like every job since v0.1 (DESIGN §10, §16)
+    settings = cut.settings_for(cfg["cut"], *CUT)
+    cut.store(scene, settings)
     bpy.ops.wm.save_as_mainfile(filepath=str(out / f"{out.name}.blend"), copy=True)
+    cut_times = []
+    log_base = log
+
+    def log(line):                                # time of the cut images from the [i/n] lines
+        cut_times.append((time.perf_counter(), "_Cut" in line))
+        log_base(line)
+
     start = time.perf_counter()
     written = render.render_all(scene, cfg, str(renders), "P", "R", log=log)
     render_seconds = time.perf_counter() - start
+    stamps = [start] + [s for s, _ in cut_times]
+    cut_seconds = sum(b - a for (a, (b, is_cut)) in zip(stamps, cut_times) if is_cut)
+    cam = settings["camera"]
+    cut_dir = renders / cfg["cut"]["folder"]
+    cut_result = {"settings": settings, "seconds": round(cut_seconds, 1),
+                  "change": alpha_change(str(renders / f"P_R_Transparent_{cam}.png"),
+                                         str(cut_dir / f"P_R_Transparent_{cam}_Cut.png")),
+                  "shown_after": cut.is_shown(cfg)}
 
     cameras = [c["suffix"] for c in cfg["cameras"] if c["enabled"]]
     margins = {c: alpha_margins(str(renders / f"P_R_Transparent_{c}.png")) for c in cameras}
     tiles = [(c, str(renders / f"P_R_Grey_{c}.png")) for c in cameras]
+    tiles.append((f"{cam} Cut", str(cut_dir / f"P_R_Grey_{cam}_Cut.png")))
     ref = reference_render(step)
     if ref:
         w, h = scene.render.resolution_x * args.percent // 100, scene.render.resolution_y * args.percent // 100
@@ -275,7 +315,7 @@ def worker(args):
         "factor": captured["factor"], "assigned": result.assigned,
         "materials": tally, "uncertain": result.uncertain, "exposure": exposure,
         "shares": {k: list(v) for k, v in captured["shares"].items()},
-        "margins": margins, "reference": ref,
+        "margins": margins, "reference": ref, "cut": cut_result,
     }, indent=1), encoding="utf-8")
 
 
@@ -313,6 +353,10 @@ def overview(out_dir: Path):
             tiles.append((f"bisher {Path(reference).stem[-20:]}" if existing.name != "blank.png"
                           else "(kein bisheriges Bild)", str(existing)))
         contact_sheet.compose(tiles, str(out_dir / f"overview_{page // ROWS_PER_PAGE + 1}.png"))
+    cut_tiles = [(f"{folder.name.replace('-S7-09-', '-')} {path.stem.split('_', 3)[-1]}", str(path))
+                 for folder in done for path in sorted((folder / "renders" / "Cut").glob("P_R_Grey_*.png"))]
+    if cut_tiles:
+        contact_sheet.compose(cut_tiles, str(out_dir / "overview_cut.png"))
 
 
 if __name__ == "__main__":

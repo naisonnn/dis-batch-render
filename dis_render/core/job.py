@@ -18,7 +18,7 @@ from pathlib import Path
 
 import bpy
 
-from . import config, contact_sheet, render
+from . import config, contact_sheet, cut, render
 
 
 # === contact sheet: render into a temporary folder, then one labelled image ===
@@ -30,6 +30,9 @@ def _contact_sheet(scene: bpy.types.Scene, cfg: dict, job: dict, log) -> list[st
         written = render.render_all(scene, cfg, tmp, job["article"], 
                                     job["revision"], log=log)
         labels = [c["suffix"] for c in cfg["cameras"] if c["enabled"]]
+        settings = cut.read(scene)
+        if settings:            # the cut comes last
+            labels.append(f"{settings['camera']} Cut")
         contact_sheet.compose(list(zip(labels, written)), job["contact_sheet"])
     log(f"sheet: {job['contact_sheet']}")
     return written
@@ -116,7 +119,7 @@ def main(argv: list[str] | None = None) -> None:
                 written = render.render_all(
                     scene, cfg, job["out_dir"], job["article"], job["revision"],
                     overwrite=job.get("overwrite", cfg["render"]["overwrite_existing"]),
-                    log=log
+                    log=log, cut_only=job.get("cut_only", False)
                 )
             log(f"done: {len(written)} images")
         except Exception as error:
