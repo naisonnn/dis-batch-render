@@ -9,7 +9,7 @@ from pathlib import Path
 import bpy
 
 from ..core import config, cut, importer
-from . import batch, cut_box, material_check, operators, output_format
+from . import batch, cut_box, material_check, operators, output_format, turntable_box
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -50,6 +50,9 @@ class DISRENDER_PT_main(bpy.types.Panel):
         # cut view: shape, side, camera, show in the viewport
         cut_box.draw(layout, context)
 
+        # turntable: camera, background, format
+        turntable_box.draw(layout, context)
+
         # material check: parts to check, selected part
         todo = material_check.draw(layout, context)
 
@@ -64,8 +67,10 @@ def _render_box(layout, cfg: dict, todo: int) -> None:
     box.label(text="Rendern", icon="RENDER_STILL")
     running, progress = operators.render_state()
     sheet = operators.is_contact_sheet_job()
+    turntable = operators.is_turntable_job()
     if running:
-        what = "Kontaktabzug: " if sheet else ""
+        what = ("Vorschau: " if sheet and turntable else "Kontaktabzug: " if sheet
+                else "Turntable: " if turntable else "")
         if progress.total:
             box.progress(factor=progress.done / progress.total, type="BAR",
                          text=f"{what}{progress.done} von {progress.total} Bildern")
@@ -81,14 +86,18 @@ def _render_box(layout, cfg: dict, todo: int) -> None:
     if cut.read(bpy.context.scene):
         box.operator("dis_render.render", text="Schnitt rendern", 
                      icon="MOD_BOOLEAN").cut_only = True
+    box.operator("dis_render.render", text="Turntable rendern",
+                 icon="FILE_MOVIE").turntable = True
     if todo:
         box.label(text=f"{todo} Teile noch ungeprüft", icon="INFO")
     if progress is None:
         return
     if progress.state == "done" and sheet:
-        box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
+        box.label(text="Vorschau fertig" if turntable else "Kontaktabzug fertig",
+                  icon="CHECKMARK")
     elif progress.state == "done":
-        box.label(text=f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
+        box.label(text=f"Turntable fertig" if turntable
+                  else f"Fertig: {progress.done} Bilder", icon="CHECKMARK")
         if bpy.data.filepath:
             output = Path(bpy.data.filepath).parent / cfg["folders"]["output"]
             op = box.operator("wm.path_open", text="Ordner öffnen", 

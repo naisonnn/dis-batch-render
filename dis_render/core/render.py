@@ -43,12 +43,26 @@ def setup_device(scene: bpy.types.Scene, render: dict) -> str:
 # === background of the cyclorama (input of its Geometry Nodes modifier) ===
 def set_background(template: dict, backgrounds: list, name: str) -> None:
     """Select a background by name (cfg["backgrounds"], e.g. "Grey") in the template."""
-    index = next((b["index"] for b in backgrounds if b["name"] == name), None)
-    if index is None:
+    background = next((b for b in backgrounds if b["name"] == name), None)
+    if background is None:
         raise ValueError(f"Unbekannter Hintergrund „{name}“")
     cyclorama = bpy.data.objects[template["cyclorama"]]
     mod = cyclorama.modifiers[template["background_modifier"]]
-    getattr(mod.properties.inputs, template["background_socket"]).value = index
+    getattr(mod.properties.inputs, template["background_socket"]
+            ).value = background["index"]
+    # shadow: the cyclorama only catches shadows, and only the camera sees it - so the
+    # product is lit exactly as in front of the transparent background
+    shadow = background.get("shadow", False)
+    cyclorama.is_shadow_catcher = shadow
+    cyclorama.visible_diffuse = cyclorama.visible_glossy = not shadow
+    cyclorama.visible_transmission = not shadow
+    # the background spot stands inside the product. Its shadow would be a big dark spot,
+    # and in a turntable it would flicker: there only the background blocks this light
+    spot = bpy.data.objects.get(template["background_spot"])
+    if spot:
+        through = shadow or background.get("spot_through", False)
+        spot.light_linking.blocker_collection = (cyclorama.users_collection[0] if through
+                                                 else None)
     # with persistent data Cycles only re-reads objects tagged as changed - the new
     # input value alone does not tag the cyclorama (docs/DESIGN.md §10)
     cyclorama.update_tag()
@@ -104,6 +118,32 @@ def post_expose(src: str, dst: str, ev: float, knee: float = 1.0) -> None:
     out.filepath_raw = dst
     out.file_format = "PNG"
     out.save()                                      # write to PNG
+    bpy.data.images.remove(out)
+
+
+# === shadow: fade out towards the image edges instead of being cut off ===
+def fade_edges(src: str, dst: str, share: list[float]) -> None:
+    """Read a PNG and let its alpha run out to 0 at the edges, over share = [part of the
+    width, part of the height]. The product lies further inside (DESIGN §6)."""
+    image = bpy.data.images.load(src, check_existing=False)
+    image.colorspace_settings.name = "Non-Color"    # stored values as they are
+    w, h = image.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    image.pixels.foreach_get(px)
+    bpy.data.images.remove(image)
+    px = px.reshape(h, w, 4)
+
+    def ramp(size: int, part: float) -> np.ndarray:
+        distance = np.minimum(np.arange(size), np.arange(size)[::-1])   # to the nearer edge
+        t = np.clip(distance / (size * part), 0.0, 1.0)
+        return t * t * (3 - 2 * t)                  # soft start and end
+
+    px[:, :, 3] *= ramp(w, share[0])[None, :] * ramp(h, share[1])[:, None]
+    out = bpy.data.images.new("edge_fade", w, h, alpha=True)
+    out.pixels.foreach_set(px.ravel())
+    out.filepath_raw = dst
+    out.file_format = "PNG"
+    out.save()
     bpy.data.images.remove(out)
 
 
@@ -179,6 +219,11 @@ def render_view(scene: bpy.types.Scene, camera: bpy.types.Object, template: dict
             raw = os.path.join(tmp, "raw.png")
             result.save_render(filepath=raw, scene=scene)
             post_expose(raw, path, post, background.get("highlight_knee", 1.0))
+    elif "edge_fade" in background:
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = os.path.join(tmp, "raw.png")
+            result.save_render(filepath=raw, scene=scene)
+            fade_edges(raw, path, background["edge_fade"])
     else:
         result.save_render(filepath=path, scene=scene)
 
@@ -242,11 +287,10 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
     os.makedirs(out_dir, exist_ok=True)
     settings = cut.read(scene)
     cut.remove(cfg)                 # a cut shown in the viewport is no normal image
-    jobs = [] if cut_only else [(c, b, False) for c in cfg["cameras"] if c["enabled"]
-                                for b in cfg["backgrounds"]]
+    jobs = [] if cut_only else [(c, b, False) for c, b in project.views(cfg)]
     if settings:
         cam_cfg = next(c for c in cfg["cameras"] if c["suffix"] == settings["camera"])
-        jobs += [(cam_cfg, b, True) for b in cfg["backgrounds"]]
+        jobs += [(cam_cfg, b, True) for b in project.backgrounds_for(cfg, cam_cfg)]
     spot = scene.objects[cfg["template"]["background_spot_target"]]
     target = scene.objects[cfg["template"]["camera_target"]]
     spot_x = spot.location.x        # position in the file, kept for all other cameras

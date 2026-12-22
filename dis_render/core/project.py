@@ -47,6 +47,20 @@ def render_file_name(naming: dict, article: str, revision: str, background: str,
                                         format=format_suffix)
 
 
+# === which images a project gets ===
+def views(cfg: dict) -> list[tuple[dict, dict]]:
+    """(camera, background) of every normal image in render order: each enabled camera
+    with each background, but no shadow in the view from above."""
+    return [(c, b) for c in cfg["cameras"] if c["enabled"]
+            for b in backgrounds_for(cfg, c)]
+
+
+def backgrounds_for(cfg: dict, camera: dict) -> list[dict]:
+    """The backgrounds an entry of cfg["cameras"] is rendered with."""
+    return [b for b in cfg["backgrounds"]
+            if not (b.get("shadow") and camera.get("top_view"))]
+
+
 # === file name of a cut view (cut.folder inside the output folder) ===
 def cut_file_name(naming: dict, article: str, revision: str, background: str,
                   camera: str, format_suffix: str) -> str:
@@ -152,15 +166,16 @@ def create_project(cfg: dict, paths: ProjectPaths, step_file,
 # === file names of all final images of a product ===
 def render_file_names(cfg: dict, article: str, revision: str,
                       format_suffix: str = "", cut_camera: str = "") -> list[str]:
-    """Every enabled camera x every background, in render order, relative to the output
+    """Every image of views(cfg), in render order, relative to the output
     folder; with a cut camera the cut views at the end (in the folder cut.folder)."""
     names = [render_file_name(cfg["naming"], article, revision, b["name"], c["suffix"],
                               format_suffix)
-            for c in cfg["cameras"] if c["enabled"] for b in cfg["backgrounds"]]
+            for c, b in views(cfg)]
     if cut_camera:
+        cam_cfg = next(c for c in cfg["cameras"] if c["suffix"] == cut_camera)
         names += [f"{cfg['cut']['folder']}/" + cut_file_name(
                     cfg["naming"], article, revision, b["name"], cut_camera, 
-                    format_suffix) for b in cfg["backgrounds"]]
+                    format_suffix) for b in backgrounds_for(cfg, cam_cfg)]
     return names
 
 

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import bpy
 
-from . import config, contact_sheet, cut, render
+from . import config, contact_sheet, cut, render, turntable
 
 
 # === contact sheet: render into a temporary folder, then one labelled image ===
@@ -53,22 +53,26 @@ def _setup(scene: bpy.types.Scene, cfg: dict, job: dict, log) -> None:
 
 # === batch: open the project files one after another and render each ===
 def _batch(cfg: dict, job: dict, log) -> tuple[int, int]:
-    """Render all images of every project in job["projects"]. A project that fails
+    """Render every project in job["projects"]: its images (job["images"], default True)
+    and its turntable (job["turntables"], default False). A project that fails
     is logged and skipped, the batch goes on. Returns (images written, failed
     projects)."""
     images = failed = 0
     projects = job["projects"]
+    overwrite = job.get("overwrite", cfg["render"]["overwrite_existing"])
     for i, p in enumerate(projects, start=1):
         log(f"project [{i}/{len(projects)}] {p['blend']}")
         try:
             bpy.ops.wm.open_mainfile(filepath=p["blend"])
             scene = bpy.context.scene
             _setup(scene, cfg, job, log)
-            written = render.render_all(
-                scene, cfg, p["out_dir"], p["article"], p["revision"],
-                overwrite=job.get("overwrite", cfg["render"]["overwrite_existing"]),
-                log=log)
-            images += len(written)
+            if job.get("images", True):
+                written = render.render_all(scene, cfg, p["out_dir"], p["article"],
+                                            p["revision"], overwrite, log)
+                images += len(written)
+            if job.get("turntables"):
+                turntable.render_turntable(scene, cfg, os.path.dirname(p["blend"]),
+                                           p["article"], p["revision"], log, overwrite)
         except Exception as error:
             failed += 1
             log(traceback.format_exc().rstrip())    # details for "Protokoll öffnen"
@@ -113,8 +117,18 @@ def main(argv: list[str] | None = None) -> None:
             scene = bpy.context.scene
             log(f"file: {bpy.data.filepath}")
             _setup(scene, cfg, job, log)
+            if "turntable_preview" in job:
+                turntable.render_preview(scene, cfg, job["turntable_preview"], log)
+                log("done: preview")
+                return
             if "contact_sheet" in job:
                 written = _contact_sheet(scene, cfg, job, log)
+            elif job.get("turntable"):
+                videos = turntable.render_turntable(
+                    scene, cfg, os.path.dirname(bpy.data.filepath), job["article"],
+                    job["revision"], log=log)
+                log(f"done: {len(videos)} videos")
+                return
             else:
                 written = render.render_all(
                     scene, cfg, job["out_dir"], job["article"], job["revision"],
@@ -188,6 +202,7 @@ class Progress:
     projects: int = 0   # batch: projects in the batch (0: no batch)
     name: str = ""      # batch: file name of that project, without .blend
     failed: int = 0     # batch: projects that failed so far
+    turntable: bool = False     # the images counted are those of a turntable
 
 
 _STEP = re.compile(r"\[(\d+)/(\d+)\] ")
@@ -212,6 +227,10 @@ def read_progress(log_path) -> Progress:
             p.project, p.projects = int(project.group(1)), int(project.group(2))
             p.name = Path(project.group(3)).stem
             p.done = p.total = 0        # images count from 0 again in each project
+            p.turntable = False
+        elif line.startswith("turntable: "):
+            p.done = p.total = 0        # ... and in its turntable
+            p.turntable = True
         elif step:
             p.done, p.total = int(step.group(1)), int(step.group(2))
     errors = [line for line in lines if line.startswith("error: ")]

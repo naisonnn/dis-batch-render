@@ -90,10 +90,17 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
 
     projects: bpy.props.CollectionProperty(type=DISRENDER_PG_batch_project)
     index: bpy.props.IntProperty()      # active row (template_list needs one)
+    images: bpy.props.BoolProperty(
+        name="Bilder rendern", default=True,
+        description="Alle Bilder der Projekte, auch die Schnittbilder")
+    turntables: bpy.props.BoolProperty(
+        name="Turntables rendern",
+        description="Pro Projekt ein Turntable mit seinen Einstellungen, Dauer meist "
+                    "> 1 h. Ein abgebrochener wird fortgesetzt.")
     skip_existing: bpy.props.BoolProperty(
-        name="Vorhandene Bilder überspringen",
-        description="Nur fehlende Bilder rendern, z.B. um einen abgebrochenen Stapel "
-                "fortzusetzen")
+        name="Vorhandene Medien überspringen",
+        description="Nur fehlende Bilder und Turntables rendern, z.B. um einen "
+                "abgebrochenen Stapel fortzusetzen")
     keep_running: bpy.props.BoolProperty(
         name="Nach dem Schließen von Blender weiterrendern",
         description="Der Stapel rendert auch ohne Blender weiter; beim nächsten Start "
@@ -127,6 +134,9 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
                            "ankreuzen (rechts: vorhandene Bilder):")
         layout.template_list("DISRENDER_UL_batch_projects", "", self, "projects",
                              self, "index", rows=12)
+        row = layout.row()
+        row.prop(self, "images")
+        row.prop(self, "turntables")
         layout.prop(self, "skip_existing")
         layout.prop(self, "keep_running")
 
@@ -135,6 +145,10 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
         chosen = [p for p in self.projects if p.selected]
         if not chosen:
             self.report({"ERROR"}, "Kein Projekt angekreuzt")
+            return {"CANCELLED"}
+        if not (self.images or self.turntables):
+            self.report({"ERROR"}, "Bitte „Bilder rendern“ oder „Turntables rendern“ "
+                                   "ankreuzen")
             return {"CANCELLED"}
         if bpy.data.filepath and any(Path(p.blend) == Path(bpy.data.filepath)
                                       for p in chosen):
@@ -145,6 +159,7 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
         log = folder / cfg["render"]["batch_log_file"]
         log.unlink(missing_ok=True)         # an old log would look like "done" at once
         data = {"log": str(log), "overwrite": not self.skip_existing,
+                "images": self.images, "turntables": self.turntables,
                 "projects": [{"blend": p.blend, "article": p.article,
                               "revision": p.revision,
                               "out_dir": str(Path(p.blend).parent
@@ -183,7 +198,8 @@ def draw(layout) -> None:
             box.label(text=f"Projekt {p.project} von {p.projects}:")
             box.label(text=p.name)
             box.progress(factor=(p.project - 1 + part) / p.projects, type="BAR",
-                         text=f"{p.done} von {p.total} Bildern" if p.total
+                         text=("Turntable: " if p.turntable else "")
+                                + f"{p.done} von {p.total} Bildern" if p.total
                          else "Vorbereitung …")
         else:
             box.progress(factor=0.0, type="BAR", text="Vorbereitung …")

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import bpy
 
@@ -14,7 +15,7 @@ from fixtures import TEMPLATE
 
 CFG = config.load_config()
 N_CAMERAS = sum(c["enabled"] for c in CFG["cameras"])                            # 8
-N_IMAGES = N_CAMERAS * len(CFG["backgrounds"])                                    # 8 × 4
+N_IMAGES = N_CAMERAS * len(CFG["backgrounds"]) - 1                                # 8 × 5, no shadow from above
 SHEET_SIZE = (4 * (80 + 4) + 4, 2 * (16 + 45 + 4) + 4)   # 2 % of 4000 × 2250: 80 × 45 tiles, gap 4, band 16
 
 
@@ -221,6 +222,28 @@ class TestBatchInProcess(unittest.TestCase):
         with open(keep, "rb") as f:
             self.assertEqual(f.read(), b"old")
         self.assertEqual(read_log(data)[-1], f"done: 1 projects, {N_CAMERAS - 1} images, 0 failed")
+
+    def test_turntables_only(self):
+        """Nathan, 22.12.2026: turntables of several projects one after another; the ones that
+        are there already can be skipped."""
+        small = os.path.join(self.tmp.name, "small.toml")
+        with open(small, "w", encoding="utf-8") as f:
+            f.write("[turntable]\nframes = 2\nshort_edge = 32\n")
+        projects = self.projects
+        fields = {"images": False, "turntables": True, "background": "Bright"}
+        with mock.patch.dict(os.environ, {config.ENV_VAR: small}):
+            path, data = write_batch(self.tmp.name, projects, **fields)
+            job.main([path])
+            self.assertEqual(read_log(data)[-1], "done: 2 projects, 0 images, 0 failed")
+            for p in projects:
+                self.assertEqual(sorted(os.listdir(p["out_dir"])),
+                                 [f"{p['article']}_{p['revision']}_Bright_Front_Top_Rotation{s}.mp4"
+                                  for s in ("", "_compressed")])
+            progress = job.read_progress(data["log"])
+            self.assertEqual((progress.turntable, progress.done, progress.total), (True, 2, 2))
+            path, data = write_batch(self.tmp.name, projects, overwrite=False, **fields)
+            job.main([path])
+        self.assertEqual(read_log(data).count("turntable: exists, skipped"), 2)
 
     def test_project_files_stay_unchanged(self):
         before = [os.path.getmtime(p["blend"]) for p in self.projects]

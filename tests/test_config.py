@@ -32,7 +32,8 @@ class TestDefaults(unittest.TestCase):
         bgs = self.cfg["backgrounds"]
         # a list, not a dict: every [[backgrounds]] block adds an entry, duplicates must show up
         self.assertEqual([(b["name"], b["index"]) for b in bgs],
-                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4)])
+                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4),
+                          ("Transparent_Shadow", 0)])
 
     def test_background_exposure(self):
         """Replaces Nathan's Photoshop step (DESIGN §10)."""
@@ -74,6 +75,28 @@ class TestDefaults(unittest.TestCase):
         self.assertEqual(self.cfg["naming"]["sidecar_file"].format(article="a", revision="b"),
                          "a_b.json")
         self.assertLess(self.cfg["output"]["long_edge_min"], 4000)
+
+    def test_turntable(self):
+        """Nathan, 22.12.2026: one background per project, camera per project, forwards and
+        backwards as before, one full and one small video. 1080 px and 60 fps as before."""
+        t = self.cfg["turntable"]
+        self.assertEqual((t["frames"], t["fps"], t["short_edge"]), (300, 60, 1080))
+        self.assertIn(t["camera"], [c["suffix"] for c in self.cfg["cameras"] if c["enabled"]])
+        self.assertEqual(t["format"], "16:9")                                  # Nathan, 22.12.2026
+        self.assertIn(t["format"], [f["name"] for f in self.cfg["output"]["formats"]])
+        self.assertIn(t["background"], t["backgrounds"])
+        self.assertLess(set(t["backgrounds"]), {b["name"] for b in self.cfg["backgrounds"]})
+        self.assertNotIn("Transparent", t["backgrounds"])                      # a video has no alpha
+        self.assertEqual([(v["suffix"], v["fps"]) for v in t["videos"]], [("", 60), ("_compressed", 30)])
+        for video in t["videos"]:
+            self.assertEqual(t["fps"] % video["fps"], 0)                       # leaves out whole images
+        ids = {"article": "922-S7-09-00003", "revision": "B-01", "background": "Bright",
+               "camera": "Front_Top", "format": "_1x1"}
+        naming = self.cfg["naming"]
+        self.assertEqual(naming["turntable_file"].format(video="_compressed", **ids),
+                         "922-S7-09-00003_B-01_Bright_Front_Top_Rotation_1x1_compressed.mp4")
+        self.assertEqual(naming["sequence_folder"].format(**ids), "Bright_Front_Top_1x1")
+        self.assertEqual(naming["sequence_file"].format(image=7), "0007.png")
 
     def test_cut(self):
         """Nathan, 21.12.2026: sides seen from the front camera, each with an enabled
