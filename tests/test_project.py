@@ -6,7 +6,7 @@ from pathlib import Path
 import bpy
 
 from dis_render.core import config, project
-from fixtures import STEP_931, TEMPLATE
+from fixtures import DATA_ROOT, STEP_931, TEMPLATE
 
 CFG = config.load_config()
 
@@ -150,9 +150,9 @@ class TestFindCategoryFolder(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.find("931-S7-09-00026")
 
-    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
-    def test_real_marketing_folder(self):
-        folder = project.find_category_folder(CFG["paths"]["marketing_root"], "931-S7-09-00026", self.pattern)
+    @unittest.skipUnless(DATA_ROOT.is_dir(), "rendering folder not found")
+    def test_real_rendering_folder(self):
+        folder = project.find_category_folder(DATA_ROOT, "931-S7-09-00026", self.pattern)
         self.assertEqual(folder.name, "931_Faraday_Cups")
 
 
@@ -215,7 +215,7 @@ class TestFindProjects(unittest.TestCase):
         self.assertEqual(pattern.fullmatch("931-S7-09-00026_B-01.blend")["revision"], "B-01")
 
     def test_root_from_config(self):
-        cfg = dict(CFG, paths=dict(CFG["paths"], marketing_root=str(self.root)))
+        cfg = dict(CFG, paths=dict(CFG["paths"], rendering_root=str(self.root)))
         self.assertEqual(len(project.find_projects(cfg)), 3)
 
     def test_image_count(self):
@@ -230,9 +230,9 @@ class TestFindProjects(unittest.TestCase):
             (output / name).write_bytes(b"")
         self.assertEqual(project.image_count(CFG, found), (2, n))
 
-    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
-    def test_real_marketing_folder(self):
-        found = project.find_projects(CFG)
+    @unittest.skipUnless(DATA_ROOT.is_dir(), "rendering folder not found")
+    def test_real_rendering_folder(self):
+        found = project.find_projects(CFG, DATA_ROOT)
         self.assertIn(("931-S7-09-00026", "B-01"), [(f.article, f.revision) for f in found])
         self.assertTrue(all(f.blend.is_file() for f in found))
 
@@ -264,10 +264,10 @@ class TestProjectPaths(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.paths(**kwargs)
 
-    @unittest.skipUnless(os.path.isdir(CFG["paths"]["marketing_root"]), "marketing folder not found")
+    @unittest.skipUnless(DATA_ROOT.is_dir(), "rendering folder not found")
     def test_matches_an_existing_project(self):
         p = project.project_paths(CFG, project.find_category_folder(
-            CFG["paths"]["marketing_root"], "931-S7-09-00026", CFG["naming"]["category_folder_pattern"]),
+            DATA_ROOT, "931-S7-09-00026", CFG["naming"]["category_folder_pattern"]),
             "931-S7-09-00026", "B-01", "FaradayCup_30mm")
         self.assertTrue(p.blend.is_file())
         self.assertTrue(p.output.is_dir())
@@ -275,7 +275,7 @@ class TestProjectPaths(unittest.TestCase):
 
 @unittest.skipUnless(TEMPLATE.is_file() and STEP_931.is_file(), "template or 931 STEP not found")
 class TestCreateProject(unittest.TestCase):
-    """In a temporary marketing folder – never on the real drive."""
+    """In a temporary rendering folder – never on the real drive."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

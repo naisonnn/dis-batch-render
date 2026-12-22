@@ -10,7 +10,7 @@ from pathlib import Path
 
 import bpy
 
-from ..core import config, job, project, sidecar
+from ..core import config, job, project, setup, sidecar
 from . import operators
 
 
@@ -114,6 +114,11 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
 
     def invoke(self, context, event):
         cfg = config.get()
+        try:
+            setup.require_folder(cfg)
+        except ValueError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
         self.projects.clear()
         for found in project.find_projects(cfg):
             row = self.projects.add()
@@ -130,7 +135,7 @@ class DISRENDER_OT_batch_render(bpy.types.Operator):
 
     def draw(self, context):
         layout = self.layout
-        layout.label(text=f"Projekte unter {config.get()['paths']['marketing_root']} "
+        layout.label(text=f"Projekte unter {config.get()['paths']['rendering_root']} "
                            "ankreuzen (rechts: vorhandene Bilder):")
         layout.template_list("DISRENDER_UL_batch_projects", "", self, "projects",
                              self, "index", rows=12)

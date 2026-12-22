@@ -48,6 +48,12 @@ def is_available(module: str) -> bool:
     return module in bpy.context.preferences.addons
 
 
+# === is the extension on this PC, enabled or not? ===
+def is_installed(module: str) -> bool:
+    """Looks through all add-on folders - too slow for UI draw code."""
+    return any(m.__name__ == module for m in addon_utils.modules())
+
+
 # === enables STEP importer add-on if available (necessary when blender is called via CLI) ===
 def ensure_enabled(module: str) -> None:
     if is_available(module):

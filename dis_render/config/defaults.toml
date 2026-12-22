@@ -6,7 +6,7 @@
 #   catalog = ["Y:/…/Checklist Product Catalog.xlsx", "D:/Marketing/Checklist Product Catalog Copy.xlsx"]
 
 [paths]
-marketing_root = "D:/Marketing"
+rendering_root = ""
 template = "assets/STUDIO_DIS.blend"
 material_library = "assets/DIS_Materialbibliothek.blend"
 catalog = []                                                                # catalog files, the first readable one is used (original, then a copy) – set per machine
@@ -207,6 +207,7 @@ bitrate = 1600                      # about 2 MB
 
 [importer]
 # STEP Importer extension by Clonephaze (verified with 1.2.1, docs/DESIGN.md §15)
+url = "https://extensions.blender.org/add-ons/step-importer/"    # button in the panel while it is missing
 module = "bl_ext.blender_org.step_importer"
 operator = "import_scene.step"
 up_axis = "Z"                       # NOT the importer default "Y"

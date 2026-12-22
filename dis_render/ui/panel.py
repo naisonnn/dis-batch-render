@@ -1,4 +1,4 @@
-"""N-panel "D.I.S Render" in the 3D viewport sidebar (key N): status of the STEP Importer,
+"""N-panel "D.I.S Render" in the 3D viewport sidebar (key N): setup of this PC,
 "Neues Projekt …", the turn buttons and the render section with progress bar, cancel and
 "Ordner öffnen". Only draws - the work is done by the operators in ui/operators.py
 (UI texts German)."""
@@ -8,8 +8,9 @@ from pathlib import Path
 
 import bpy
 
-from ..core import config, cut, importer
-from . import batch, cut_box, material_check, operators, output_format, turntable_box
+from ..core import config, cut
+from . import (batch, cut_box, material_check, operators, output_format, setup_box,
+               turntable_box)
 
 
 # === main panel of the assistant: sidebar tab "D.I.S Render" in the 3D viewport ===
@@ -23,11 +24,8 @@ class DISRENDER_PT_main(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         cfg = config.get()
-        if importer.is_available(cfg["importer"]["module"]):
-            layout.label(text="STEP Importer: bereit", icon="CHECKMARK")
-        else:
-            layout.label(text="STEP Importer fehlt", icon="ERROR")
-            layout.label(text="Bitte unter Erweiterungen installieren.")
+
+        setup_box.draw(layout)
 
         # create new project button
         layout.separator()

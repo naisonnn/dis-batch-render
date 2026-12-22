@@ -11,6 +11,7 @@ Does not import bpy at module level, so it also works in plain Python.
 """
 # === imports ===
 import functools
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -51,13 +52,49 @@ def user_config_file() -> Path | None:
 
 # === actual config loader: reads from file, ===
 # TODO: warning - typo in path is ignored
-def load_config(*overrides: str | os.PathLike) -> dict: # config order: 1. defaults, 2. user config file, 3. environment variables, 4. passed paths
+def load_config(*overrides: str | os.PathLike) -> dict: 
+    # config order: 1. defaults, 2. user config file, 3. environment variables, 
+    # 4. passed paths
     cfg = _read(DEFAULTS_FILE)
     candidates = [user_config_file(), os.environ.get(ENV_VAR), *overrides]
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
             cfg = _merge(cfg, _read(Path(candidate)))
     return cfg
+
+
+# === write the per-machine config file (dialog "Einrichtung …") ===
+def _toml_value(value) -> str:
+    """One value in TOML notation (Python can only read TOML, not write it)."""
+    if isinstance(value, dict):
+        return "{" + ", ".join(_toml_lines(value)) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_toml_value(v) for v in value) + "]"
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _toml_lines(table: dict) -> list[str]:
+    return [f"{json.dumps(key, ensure_ascii=False)} = {_toml_value(value)}"
+            for key, value in table.items()]
+
+
+def save_user_config(values: dict) -> Path:
+    """Merge `values`, e.g. {"paths": {"rendering_root": …}}, into the per-machine
+    config file; everything else in it stays, except comments. Returns its path."""
+    path = user_config_file()
+    if path is None:
+        raise RuntimeError("Einstellungen lassen sich nur im installierten Add-on "
+                           "speichern")
+    merged = _merge(_read(path) if path.is_file() else {}, values)
+    lines = _toml_lines({k: v for k, v in merged.items() if not isinstance(v, dict)})
+    for name, table in merged.items():
+        if isinstance(table, dict):
+            lines += ["", f"[{json.dumps(name)}]", *_toml_lines(table)]
+    draft = path.with_suffix(".tmp")        # complete file first, then swap: a crash
+    draft.write_text("\n".join(lines) + "\n", encoding="utf-8") # leaves the old one
+    os.replace(draft, path)
+    get.cache_clear()                       # the next config.get() reads it again
+    return path
 
 
 # === resolve a path from the configuration: relative means inside the add-on folder ===

@@ -5,10 +5,10 @@ import bpy
 
 from ..core import sidecar
 from . import (batch, cut_box, material_check, operators, output_format, panel, 
-               turntable_box)
+               setup_box, turntable_box)
 
-_modules = (operators, material_check, batch, output_format, cut_box, turntable_box,
-            panel)
+_modules = (operators, setup_box, material_check, batch, output_format, cut_box, 
+            turntable_box, panel)
 
 
 def register():

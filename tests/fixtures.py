@@ -28,5 +28,8 @@ STEP_NO_COLOURS = _path(
     "931-S7-09-00009-C-01 - Faraday Cup, CF63 Air cooled (30W).STEP",
 )
 
+# rendering folder with real projects (the add-on ships without one)
+DATA_ROOT = _path("DIS_TEST_ROOT", "D:/Marketing")
+
 # product catalog (DESIGN §9): the local copy, not in the repo
 CATALOG = _path("DIS_TEST_CATALOG", "D:/Marketing/Checklist Product Catalog Copy.xlsx")

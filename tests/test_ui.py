@@ -533,7 +533,7 @@ class TestCatalogInDialog(unittest.TestCase):
     def use(self, catalogs):
         override = self.root / "config.toml"
         listed = ", ".join(f'"{Path(c).as_posix()}"' for c in catalogs)
-        override.write_text(f'[paths]\nmarketing_root = "{self.root.as_posix()}"\ncatalog = [{listed}]\n',
+        override.write_text(f'[paths]\nrendering_root = "{self.root.as_posix()}"\ncatalog = [{listed}]\n',
                             encoding="utf-8")
         os.environ[config.ENV_VAR] = str(override)
         config.get.cache_clear()
@@ -602,7 +602,7 @@ class TestNewProjectOperator(unittest.TestCase):
         root = Path(self.tmp.name)
         (root / "931_Faraday_Cups").mkdir()
         override = root / "config.toml"
-        override.write_text(f'[paths]\nmarketing_root = "{root.as_posix()}"\n', encoding="utf-8")
+        override.write_text(f'[paths]\nrendering_root = "{root.as_posix()}"\n', encoding="utf-8")
         self.saved_env = os.environ.get(config.ENV_VAR)
         os.environ[config.ENV_VAR] = str(override)
         config.get.cache_clear()

@@ -3,7 +3,7 @@ schema_version = "1.0.0"
 id = "dis_render"
 version = "0.3.0"
 name = "DIS Product Render Add-on"
-tagline = "Automated product renderings for D.I.S Germany marketing"
+tagline = "Automated product renderings for D.I.S Germany"
 maintainer = "D.I.S Germany GmbH"
 type = "add-on"
 

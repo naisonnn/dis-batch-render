@@ -6,7 +6,8 @@ from pathlib import Path
 
 import bpy
 
-from ..core import catalog, config, job, materials, pipeline, project, sidecar
+from ..core import (catalog, config, job, materials, pipeline, project, setup, 
+                    sidecar)
 from . import image_window
 
 
@@ -123,7 +124,7 @@ class DISRENDER_OT_new_project(bpy.types.Operator):
         article, revision = self.article.strip(), self.revision.strip()
         try:
             project.check_ids(cfg["naming"], article, revision)
-            root = cfg["paths"]["marketing_root"]
+            root = setup.require_folder(cfg)
             category = project.find_category_folder(root, article, 
                                                     cfg["naming"]["category_folder_pattern"])
             if category is None:

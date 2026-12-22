@@ -199,10 +199,10 @@ def blend_name_pattern(naming: dict) -> re.Pattern:
 
 def find_projects(cfg: dict, root=None) -> list[ProjectFile]:
     """All project files <category>/<project>/<blend_file> below `root` (default:
-    paths.marketing_root), sorted by path. Article number and revision come from the
+    paths.rendering_root), sorted by path. Article number and revision come from the
     file name, so projects made by hand count too."""
     pattern = blend_name_pattern(cfg["naming"])
-    root = Path(root or cfg["paths"]["marketing_root"])
+    root = Path(root or cfg["paths"]["rendering_root"])
     found = []
     for blend in sorted(root.glob("*/*/*.blend")):
         match = pattern.fullmatch(blend.name)
