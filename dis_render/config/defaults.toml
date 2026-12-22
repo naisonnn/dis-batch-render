@@ -144,7 +144,9 @@ top_view_scale = 1.0                # top view width relative to the reference v
 [cut]
 folder = "Cut"                      # subfolder of the output folder
 offset = 0.0001                     # plane moved off the centre (m, product normalised): no faces exactly on it
-solver = "EXACT"                    # Boolean solver; EXACT also cuts parts that are not closed
+# [Boolean solver, hole tolerant], tried per part in this order until its cut is clean:
+# EXACT fails on parts that are not closed (some bought-in parts), see DESIGN §16
+solvers = [["EXACT", false], ["EXACT", true], ["MANIFOLD", false], ["FLOAT", false]]
 cutter_object = "DIS Cut"           # exists only while the cut is shown or rendered
 modifier = "DIS Cut"
 

@@ -268,7 +268,9 @@ def render_all(scene: bpy.types.Scene, cfg: dict, out_dir: str, article: str,
                 os.makedirs(os.path.join(out_dir, cfg["cut"]["folder"]), exist_ok=True)
                 path = os.path.join(out_dir, cfg["cut"]["folder"], name)
                 if not cut.is_shown(cfg):
-                    cut.apply(cfg, settings)
+                    whole = cut.apply(cfg, settings)
+                    if whole:
+                        log(f"cut: {len(whole)} parts left whole: {', '.join(whole)}")
             else:
                 name = project.render_file_name(cfg["naming"], article, revision,
                                                 b["name"], cam_cfg["suffix"], suffix)

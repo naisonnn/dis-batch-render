@@ -89,6 +89,10 @@ class TestDefaults(unittest.TestCase):
             "a_b_Grey_ISO_Left_Cut_1x1.png")
         self.assertEqual(cut["folder"], "Cut")
         self.assertGreater(cut["offset"], 0)
+        self.assertEqual(cut["solvers"][0], ["EXACT", False])                  # Blender's default first
+        for solver, hole_tolerant in cut["solvers"]:
+            self.assertIn(solver, ("EXACT", "MANIFOLD", "FLOAT"))
+            self.assertIsInstance(hole_tolerant, bool)
 
     def test_examples_fit_their_patterns(self):
         """The examples in the error messages must be valid input themselves."""

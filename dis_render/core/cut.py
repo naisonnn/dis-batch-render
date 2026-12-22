@@ -6,6 +6,7 @@ a modifier that is merely switched on (DESIGN §16)."""
 
 # === imports ===
 import contextlib
+import numpy as np
 
 import bmesh
 import bpy
@@ -75,11 +76,27 @@ def _product_meshes(cfg: dict) -> list[bpy.types.Object]:
     return [o for o in collection.all_objects if o.type == "MESH"]
 
 
-def apply(cfg: dict, settings: dict) -> int:
-    """Cut every part of the product as `settings` say. Returns the number of parts."""
+def _clean(points: np.ndarray, before: np.ndarray, a: Vector, b: Vector) -> bool:
+    """True if a cut part is as a cut must be: not bigger than before (taking away
+    never adds anything) and no vertex left inside the box a..b."""
+    if not len(points):                     # the whole part was in the box
+        return True
+    if ((points.min(axis=0) < before.min(axis=0) - 1e-4).any()
+            or (points.max(axis=0) > before.max(axis=0) + 1e-4).any()):
+        return False
+    inside = ((points > np.array(a) + 1e-3) & (points < np.array(b) - 1e-3)).all(axis=1)
+    return not inside.any()
+
+
+def apply(cfg: dict, settings: dict) -> list[str]:
+    """Cut every part of the product as `settings` say; per part the solvers of
+    cfg["cut"]["solvers"] are tried until its cut is clean. Returns the names of the
+    parts no solver could cut cleanly - they stay whole."""
     cut_cfg = cfg["cut"]
     remove(cfg)                             # measure the whole product
     meshes = _product_meshes(cfg)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    before = {obj.name: placement.world_vertices(obj, depsgraph) for obj in meshes}
     lo, hi = placement.world_bounds(meshes)
     a, b = box(lo, hi, settings["shape"], side(cut_cfg, settings["side"])["axis"],
                cut_cfg["offset"])
@@ -97,9 +114,20 @@ def apply(cfg: dict, settings: dict) -> int:
     for obj in meshes:
         mod = obj.modifiers.new(cut_cfg["modifier"], "BOOLEAN")
         mod.operation, mod.operand_type, mod.object = "DIFFERENCE", "OBJECT", cutter
-        mod.solver = cut_cfg["solver"]
         mod.material_mode = "INDEX"         # cut faces: the part's own material
-    return len(meshes)
+    todo = meshes
+    for solver, hole_tolerant in cut_cfg["solvers"]:
+        for obj in todo:
+            mod = obj.modifiers[cut_cfg["modifier"]]
+            mod.solver, mod.use_hole_tolerant = solver, hole_tolerant
+        depsgraph.update()                  # evaluate the parts with this solver
+        todo = [obj for obj in todo if not _clean(
+            placement.world_vertices(obj, depsgraph), before[obj.name], a, b)]
+        if not todo:
+            break
+    for obj in todo:                        # rather whole than wrong
+        obj.modifiers.remove(obj.modifiers[cut_cfg["modifier"]])
+    return [obj.name for obj in todo]
 
 
 # === take the cut away again ===

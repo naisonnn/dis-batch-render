@@ -5,13 +5,14 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import bpy
 import numpy as np
 from mathutils import Vector
 
 from dis_render.core import config, cut, pipeline, placement, project, render, sidecar
-from fixtures import TEMPLATE
+from fixtures import STEP_NO_COLOURS, TEMPLATE
 
 CFG = config.load_config()
 LO, HI = (-0.2, -0.1, -0.3), (0.2, 0.1, 0.1)       # centre (0, 0, -0.1), largest size 0.4
@@ -78,8 +79,7 @@ class TestApplyAndRemove(unittest.TestCase):
         return np.concatenate([placement.world_vertices(o, dg) for o in self.meshes])
 
     def test_half_left_keeps_the_right_side(self):
-        n = cut.apply(CFG, cut.settings_for(CFG["cut"], "half", "left"))
-        self.assertEqual(n, len(self.meshes))
+        self.assertEqual(cut.apply(CFG, cut.settings_for(CFG["cut"], "half", "left")), [])
         centre = (self.lo + self.hi) / 2
         points = self.evaluated_points()
         self.assertGreaterEqual(points[:, 0].min(), centre.x - CFG["cut"]["offset"] - 1e-6)
@@ -111,6 +111,36 @@ class TestApplyAndRemove(unittest.TestCase):
         self.assertEqual(len(bpy.data.meshes), meshes_before)
         np.testing.assert_allclose(placement.world_bounds(self.meshes), (self.lo, self.hi), atol=1e-6)
 
+    def test_next_solver_for_a_part_not_cut_cleanly(self):
+        calls = []
+
+        def first_try_fails(points, before, a, b):
+            calls.append(1)
+            return len(calls) > len(self.meshes)
+
+        with mock.patch.object(cut, "_clean", side_effect=first_try_fails):
+            self.assertEqual(cut.apply(CFG, cut.settings_for(CFG["cut"], "half", "left")), [])
+        second = CFG["cut"]["solvers"][1]
+        for obj in self.meshes:
+            mod = obj.modifiers[CFG["cut"]["modifier"]]
+            self.assertEqual([mod.solver, mod.use_hole_tolerant], second)
+
+    def test_part_left_whole_when_no_solver_cuts_it_cleanly(self):
+        with mock.patch.object(cut, "_clean", return_value=False):
+            whole = cut.apply(CFG, cut.settings_for(CFG["cut"], "half", "left"))
+        self.assertEqual(sorted(whole), sorted(o.name for o in self.meshes))
+        self.assertFalse(any(o.modifiers for o in self.meshes))
+        np.testing.assert_allclose(placement.world_bounds(self.meshes), (self.lo, self.hi), atol=1e-6)
+        self.assertTrue(cut.remove(CFG))                           # the cutter is still cleaned up
+
+    def test_clean(self):
+        before = np.array([[0, 0, 0], [1, 1, 1]], dtype=float)
+        a, b = Vector((-2, -2, -2)), Vector((0.5, 2, 2))
+        self.assertTrue(cut._clean(np.array([[0.5, 0, 0], [1, 1, 1]]), before, a, b))
+        self.assertTrue(cut._clean(np.empty((0, 3)), before, a, b))           # all of it taken away
+        self.assertFalse(cut._clean(np.array([[0.2, 0.5, 0.5], [1, 1, 1]]), before, a, b))   # left inside
+        self.assertFalse(cut._clean(np.array([[-2, 0, 0], [1, 1, 1]]), before, a, b))        # grew
+
     def test_suspended_shows_it_again(self):
         settings = cut.settings_for(CFG["cut"], "half", "left")
         cut.store(bpy.context.scene, settings)
@@ -136,6 +166,29 @@ class TestApplyAndRemove(unittest.TestCase):
         np.testing.assert_allclose([(c.data.lens, c.data.ortho_scale, c.data.shift_x, c.data.shift_y)
                                     for c in cameras], framed, atol=1e-6)
         self.assertTrue(cut.is_shown(CFG))
+
+
+@unittest.skipUnless(TEMPLATE.is_file() and STEP_NO_COLOURS.is_file(), "template or 931-00009 STEP not found")
+class TestPartsNotClosed(unittest.TestCase):
+    """Field test 21.12.2026: bought-in parts that are not closed (here the linear
+    feedthrough of 931-00009) made the EXACT solver keep the cutter box - a huge dark box
+    filled the cut view of 7 of 28 products."""
+
+    def test_no_part_grows(self):
+        bpy.ops.wm.open_mainfile(filepath=str(TEMPLATE), load_ui=False)
+        project.remove_placeholders(CFG["template"]["placeholder_objects"])
+        pipeline.prepare_product(CFG, STEP_NO_COLOURS)
+        meshes = [o for o in bpy.data.collections[CFG["template"]["product_collection"]].all_objects
+                  if o.type == "MESH"]
+        lo, hi = placement.world_bounds(meshes)
+        self.assertEqual(cut.apply(CFG, cut.settings_for(CFG["cut"], "half", "left")), [])
+        cut_lo, cut_hi = placement.world_bounds(meshes)
+        self.assertTrue(all(cut_lo[i] >= lo[i] - 1e-4 and cut_hi[i] <= hi[i] + 1e-4 for i in range(3)))
+        self.assertAlmostEqual(cut_lo.x, (lo.x + hi.x) / 2, delta=2e-3)
+        feedthrough = next(o for o in meshes if o.name.startswith("Linear Feedthrough"))
+        self.assertNotEqual(feedthrough.modifiers[CFG["cut"]["modifier"]].solver
+                            + str(feedthrough.modifiers[CFG["cut"]["modifier"]].use_hole_tolerant),
+                            "EXACTFalse")
 
 
 class TestNames(unittest.TestCase):
