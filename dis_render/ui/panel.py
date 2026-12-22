@@ -69,7 +69,8 @@ def _render_box(layout, cfg: dict, todo: int) -> None:
     sheet = operators.is_contact_sheet_job()
     turntable = operators.is_turntable_job()
     if running:
-        what = "Kontaktabzug: " if sheet else "Turntable: " if turntable else ""
+        what = ("Vorschau: " if sheet and turntable else "Kontaktabzug: " if sheet
+                else "Turntable: " if turntable else "")
         if progress.total:
             box.progress(factor=progress.done / progress.total, type="BAR",
                          text=f"{what}{progress.done} von {progress.total} Bildern")
@@ -92,7 +93,8 @@ def _render_box(layout, cfg: dict, todo: int) -> None:
     if progress is None:
         return
     if progress.state == "done" and sheet:
-        box.label(text="Kontaktabzug fertig", icon="CHECKMARK")
+        box.label(text="Vorschau fertig" if turntable else "Kontaktabzug fertig",
+                  icon="CHECKMARK")
     elif progress.state == "done":
         box.label(text=f"Turntable fertig" if turntable
                   else f"Fertig: {progress.done} Bilder", icon="CHECKMARK")

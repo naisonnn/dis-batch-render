@@ -32,7 +32,8 @@ class TestDefaults(unittest.TestCase):
         bgs = self.cfg["backgrounds"]
         # a list, not a dict: every [[backgrounds]] block adds an entry, duplicates must show up
         self.assertEqual([(b["name"], b["index"]) for b in bgs],
-                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4)])
+                         [("Grey", 0), ("Bright", 2), ("Blue", 3), ("Transparent", 4),
+                          ("Transparent_Shadow", 0)])
 
     def test_background_exposure(self):
         """Replaces Nathan's Photoshop step (DESIGN §10)."""

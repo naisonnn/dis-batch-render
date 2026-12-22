@@ -176,6 +176,13 @@ class TestTurntableBox(unittest.TestCase):
         s = self.scene
         return (s.dis_render_turntable_camera, s.dis_render_turntable_background, s.dis_render_turntable_format)
 
+    def test_preview_button(self):
+        """layout.prop with an unknown property only prints a warning: the button would be missing."""
+        layout = mock.MagicMock()
+        dis_render.ui.turntable_box.draw(layout, bpy.context)
+        buttons = [c.args[0] for c in layout.mock_calls if c[0].endswith(".operator")]
+        self.assertEqual(buttons, ["dis_render.turntable_preview"])
+
     def test_defaults_then_choice(self):
         self.assertEqual(self.values(), ("Front_Top", "Bright", "16:9"))
         self.assertNotIn(self.turntable.KEY, self.scene)            # looking stores nothing
@@ -271,6 +278,8 @@ class TestPanelTexts(unittest.TestCase):
     def test_turntable(self):
         self.assertIn("Turntable rendern", self.texts(False, "", 0, 0))
         self.assertIn("Turntable: 12 von 300 Bildern", self.texts(True, "running", 12, 300, turntable=True))
+        self.assertIn("Vorschau: 3 von 8 Bildern", self.texts(True, "running", 3, 8, "x.png", turntable=True))
+        self.assertIn("Vorschau fertig", self.texts(False, "done", 8, 8, "x.png", turntable=True))
         texts = self.texts(False, "done", 300, 300, turntable=True)
         self.assertIn("Turntable fertig", texts)
 
@@ -784,7 +793,7 @@ class TestRenderOperators(unittest.TestCase):
         self.assertFalse(bpy.ops.dis_render.cancel_render.poll())
 
     def test_render_all_images(self):
-        n = sum(c["enabled"] for c in config.get()["cameras"]) * len(config.get()["backgrounds"])
+        n = len(project.views(config.get()))
         (self.paths.folder / config.get()["render"]["log_file"]).write_text("done: 99 images\n")  # old run
         self.assertEqual(bpy.ops.dis_render.render(), {"FINISHED"})
         self.assertFalse(bpy.ops.dis_render.render.poll())          # one job at a time
@@ -820,6 +829,18 @@ class TestRenderOperators(unittest.TestCase):
                           "931-S7-09-00026_B-01_Bright_Front_Top_Rotation_compressed.mp4"])
         images = self.paths.folder / "Render" / "Bright_Front_Top"
         self.assertEqual(sorted(f.name for f in images.iterdir()), ["0001.png", "0002.png", "0003.png"])
+
+    def test_turntable_preview(self):
+        """A few angles as one image in the project folder, nothing delivered."""
+        small = Path(self.tmp.name) / "small.toml"
+        small.write_text("[turntable]\npreview_images = 3\npreview_short_edge = 32\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {config.ENV_VAR: str(small)}):
+            self.assertEqual(bpy.ops.dis_render.turntable_preview(), {"FINISHED"})
+            p = self.watch()
+        self.assertEqual((p.state, p.done, p.total), ("done", 3, 3))
+        self.assertTrue((self.paths.folder / "931-S7-09-00026_B-01_Rotation_Preview.png").is_file())
+        self.assertFalse(self.paths.output.exists() and any(self.paths.output.iterdir()))
+        self.assertFalse((self.paths.folder / "Render" / "Bright_Front_Top").exists())
 
     def test_contact_sheet(self):
         """Nathan, 04.12.2026: Grey, all cameras, one PNG in the project folder."""
@@ -889,6 +910,13 @@ class TestBatchOperators(unittest.TestCase):
                 if not job.process_alive(pid):
                     break
                 time.sleep(0.5)
+        log = job.batch_folder() / config.get()["render"]["batch_log_file"]
+        for _ in range(20):         # Windows: a stopped Blender may hold its log a moment, too
+            try:
+                log.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                time.sleep(0.5)
         ops = dis_render.ui.operators
         if ops._job["process"] is not None:
             ops._job["process"].kill()
@@ -917,7 +945,7 @@ class TestBatchOperators(unittest.TestCase):
         return self.batch._batch["progress"]
 
     def test_renders_the_ticked_projects(self):
-        n = sum(c["enabled"] for c in config.get()["cameras"]) * len(config.get()["backgrounds"])
+        n = len(project.views(config.get()))
         self.assertTrue(bpy.ops.dis_render.batch_render.poll())
         bpy.context.scene.render.resolution_percentage = 3          # not saved yet ...
         self.start()
@@ -935,6 +963,18 @@ class TestBatchOperators(unittest.TestCase):
         bpy.data.images.remove(img)
         self.assertTrue(bpy.ops.dis_render.render.poll())
         self.assertTrue(bpy.ops.dis_render.batch_render.poll())
+
+    def test_neither_images_nor_turntables(self):
+        with self.assertRaisesRegex(RuntimeError, "Turntables rendern"):
+            bpy.ops.dis_render.batch_render(projects=[self.row], images=False)
+        self.assertFalse(self.batch.running())
+
+    def test_ticks_reach_the_job(self):
+        from dis_render.core import job
+        with mock.patch.object(job, "start") as start, mock.patch.object(self.batch, "_watch"):
+            bpy.ops.dis_render.batch_render(projects=[self.row], turntables=True)
+        data = start.call_args.args[1]
+        self.assertEqual((data["images"], data["turntables"], data["overwrite"]), (True, True, True))
 
     def test_nothing_ticked(self):
         with self.assertRaises(RuntimeError):                       # ERROR report

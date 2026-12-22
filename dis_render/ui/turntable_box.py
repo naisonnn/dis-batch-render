@@ -53,6 +53,8 @@ def draw(layout, context) -> None:
     box.prop(scene, "dis_render_turntable_camera")
     box.row().prop(scene, "dis_render_turntable_background", expand=True)
     box.row().prop(scene, "dis_render_turntable_format", expand=True)
+    box.operator("dis_render.turntable_preview", text="Vorschau", 
+                   icon="IMAGE_DATA")
 
 
 def register():

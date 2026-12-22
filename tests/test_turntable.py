@@ -250,6 +250,68 @@ class TestRender(unittest.TestCase):
         self.sequence()
         self.assertFalse(cut.is_shown(self.cfg))
 
+    def test_preview(self):
+        """Nathan, 22.12.2026: a few angles as one image before the long render."""
+        self.cfg["turntable"].update(preview_images=4, preview_short_edge=32)
+        path = os.path.join(self.tmp.name, "preview.png")
+        before = self.state()
+        turntable.render_preview(self.scene, self.cfg, path, self.log.append)
+        self.assertEqual(self.state(), before)
+        self.assertTrue(os.path.isfile(path))
+        self.assertIn("[4/4] 0004.png", self.log)
+        w = pixels(path).shape[1]
+        self.assertGreater(w, 4 * 56)                           # 16:9: 56 x 32 per angle
+
+    def render_all(self, **kwargs):
+        self.log.clear()
+        return turntable.render_turntable(self.scene, self.cfg, self.tmp.name, "922-S7-09-00003", "B-01",
+                                          self.log.append, **kwargs)
+
+    def interrupt_after(self, images):
+        def log(line):
+            if line.startswith(f"[{images}/"):
+                raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            turntable.render_turntable(self.scene, self.cfg, self.tmp.name, "922-S7-09-00003", "B-01", log)
+
+    def rendered(self):
+        return [line.split()[0] for line in self.log if line.startswith("[")]
+
+    def test_goes_on_after_an_interruption(self):
+        self.interrupt_after(3)
+        self.assertEqual(len(self.render_all()), 2)
+        self.assertEqual(self.rendered(), ["[3/5]", "[4/5]", "[5/5]"])      # the last one again
+        folder = os.path.join(self.tmp.name, "Render", "Bright_Front_Top")
+        self.assertEqual(len(os.listdir(folder)), 5)            # no trace of the interruption
+        self.render_all()                                       # finished: anew
+        self.assertEqual(len(self.rendered()), 5)
+
+    def test_starts_anew_after_a_change(self):
+        self.interrupt_after(3)
+        pipeline.turn_product(self.cfg, "Z", 90)
+        self.render_all()
+        self.assertEqual(len(self.rendered()), 5)
+
+    def test_images_of_an_earlier_turntable_do_not_count(self):
+        self.render_all()
+        folder = os.path.join(self.tmp.name, "Render", "Bright_Front_Top")
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (1, 1))        # long ago
+        self.interrupt_after(2)
+        self.render_all()
+        self.assertEqual(self.rendered(), ["[2/5]", "[3/5]", "[4/5]", "[5/5]"])
+
+    def test_videos_there_already(self):
+        self.render_all()
+        self.assertEqual(self.render_all(overwrite=False), [])
+        self.assertEqual(self.rendered(), [])
+
+    def test_old_videos_do_not_hide_an_interrupted_turntable(self):
+        self.render_all()
+        self.interrupt_after(3)
+        self.assertEqual(len(self.render_all(overwrite=False)), 2)
+        self.assertEqual(self.rendered(), ["[3/5]", "[4/5]", "[5/5]"])
+
     def test_unknown_choice(self):
         for key, value, text in (("camera", "Top", "Kamera „Top“"), ("background", "Pink", "Hintergrund „Pink“"),
                                  ("format", "4:3", "Bildformat „4:3“")):

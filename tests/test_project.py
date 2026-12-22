@@ -159,8 +159,8 @@ class TestFindCategoryFolder(unittest.TestCase):
 class TestRenderFileNames(unittest.TestCase):
     def test_every_camera_with_every_background(self):
         names = project.render_file_names(CFG, "931-S7-09-00026", "B-01")
-        n = sum(c["enabled"] for c in CFG["cameras"]) * len(CFG["backgrounds"])
-        self.assertEqual(len(names), n)                                       # 8 × 4
+        n = sum(c["enabled"] for c in CFG["cameras"]) * len(CFG["backgrounds"]) - 1
+        self.assertEqual(len(names), n)                       # 8 × 5, no shadow from above
         self.assertEqual(len(set(names)), n)
         self.assertEqual(names[:2], ["931-S7-09-00026_B-01_Grey_Front.png",     # render order:
                                      "931-S7-09-00026_B-01_Bright_Front.png"])  # camera, then background

@@ -3,14 +3,18 @@ image sequence, then as MP4 forwards and backwards (loops without a jump). The p
 turned image by image, without keyframes; the project file stays as it is."""
 
 # === imports === 
+import hashlib
+import json
 import math
 import os
+import tempfile
+from pathlib import Path
 
 import bpy
 import numpy as np
 from mathutils import Matrix
 
-from . import cut, pipeline, placement, project, render
+from . import contact_sheet, cut, pipeline, placement, render
 
 KEY = "dis_render_turntable"        # scene property: {"camera", "background", "format"}
 
@@ -89,14 +93,51 @@ def frame(scene: bpy.types.Scene, camera: bpy.types.Object, root: bpy.types.Obje
     return placement.frame_top_view(camera, a, b, width, width, height, aspect)
 
 
+# === continue an interrupted turntable ===
+STATE_FILE = "unfinished.txt"   # in the sequence folder while a turntable is not finished
+
+
+def _state(scene: bpy.types.Scene, cfg: dict, settings: dict) -> str:
+    """Fingerprint of everything the images depend on: another one = start again."""
+    root = pipeline.product_root(cfg)
+    parts = [[obj.name, len(obj.data.vertices),
+              [round(v, 5) for row in obj.matrix_world for v in row],
+              [slot.name for slot in obj.material_slots]]
+              for obj in [root, *root.children_recursive] if obj.type == "MESH"]
+    data = [settings, cfg["turntable"], scene.cycles.samples, parts]
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+def first_missing(folder: str, names: list[str], state: str) -> int:
+    """Number of the image to start with. 1, unless the folder holds an unfinished
+    turntable with the same fingerprint: then its last image, which may be only half
+    written. Images older than the fingerprint belong to an earlier turntable."""
+    file = Path(folder) / STATE_FILE
+    if not file.is_file() or file.read_text() != state:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        file.write_text(state)
+        return 1
+    started = file.stat().st_mtime
+    done = 0
+    for name in names:
+        image = Path(folder) / name
+        if not image.is_file() or image.stat().st_mtime < started:
+            break 
+        done += 1
+    return max(done, 1)
+
+
 # === render the image sequence ===
 def render_sequence(scene: bpy.types.Scene, cfg: dict, settings: dict, folder: str,
-                    log=print) -> list[str]:
+                    log=print, angles: list[float] | None = None,
+                    first: int = 1) -> list[str]:
     """One turn of the product as PNGs in `folder`. Everything changed in the scene
-    is put back at the end. Returns the paths in order."""
+    is put back at the end. `angles` (radians): these instead of the soft turn. Images
+    before number `first` are there already. Returns the paths in order."""
     turntable, template = cfg["turntable"], cfg["template"]
     cam_cfg = _entry(cameras(cfg), "suffix", settings["camera"], "Kamera")
     background = _entry(cfg["backgrounds"], "name", settings["background"], "Hintergrund")
+    background = {**background, "spot_through": True}   # steady background
     fmt = _entry(cfg["output"]["formats"], "name", settings["format"], "Bildformat")
     os.makedirs(folder, exist_ok=True)
     cut.remove(cfg)                         # a cut shown in the viewport is no turntable
@@ -104,37 +145,33 @@ def render_sequence(scene: bpy.types.Scene, cfg: dict, settings: dict, folder: s
     camera = scene.objects[cam_cfg["object"]]
     spot = scene.objects[template["background_spot_target"]]
     r, data = scene.render, camera.data
-    linking = scene.objects[template["background_spot"]].light_linking
-    blockers = linking.blocker_collection
     start = root.matrix_world.copy()
     saved = (scene.camera, scene.view_settings.exposure, r.resolution_x, r.resolution_y,
              r.resolution_percentage, data.lens, data.shift_x, data.shift_y,
              spot.location.x)
     written = []
-    images = turntable["frames"]
+    if angles is None:
+        angles = [angle(i, turntable["frames"]) for i in range(1, turntable["frames"] + 1)]
     try:
         r.resolution_x, r.resolution_y = image_size(fmt, turntable["short_edge"])
         r.resolution_percentage = 100
-        # the background spot stands inside the product: what the product lets through
-        # changes with the angle and the background would flicker. Now only the 
-        # background itself blocks this light, no longer the product.
-        cyclorama = scene.objects[template["cyclorama"]]
-        linking.blocker_collection = cyclorama.users_collection[0]
         width, height = frame(scene, camera, root, turntable)
         log(f"turntable: {width:.0%} x {height:.0%} of the image")
         if cam_cfg.get("spot_follows", False):
             target = scene.objects[template["camera_target"]]
             spot.location.x = render.background_spot_x(camera, target, spot)
-        for i in range(1, images + 1):
-            root.matrix_world = Matrix.Rotation(angle(i, images), 4, "Z") @ start
+        for i, turned in enumerate(angles, start=1):
             name = cfg["naming"]["sequence_file"].format(image=i)
             path = os.path.join(folder, name)
-            render.render_view(scene, camera, template, background, path)
             written.append(path)
-            log(f"[{i}/{images}] {name}")
+            if i < first:
+                continue
+            root.matrix_world = Matrix.Rotation(turned, 4, "Z") @ start
+            render.render_view(scene, camera, template, background, path)
+            log(f"[{i}/{len(angles)}] {name}")
     finally:
+        render.set_background(template, cfg["backgrounds"], settings["background"])
         root.matrix_world = start
-        linking.blocker_collection = blockers
         (scene.camera, scene.view_settings.exposure, r.resolution_x, r.resolution_y,
          r.resolution_percentage, data.lens, data.shift_x, data.shift_y,
          spot.location.x) = saved
@@ -175,25 +212,53 @@ def encode(files: list[str], path: str, video: dict, fps: int) -> None:
         bpy.data.scenes.remove(scene)
 
 
+# === preview: a few angles, small, in one labelled image ===
+def render_preview(scene: bpy.types.Scene, cfg: dict, path: str, log=print) -> None:
+    """Contact sheet of the turntable set in the project, to check framing and background
+    before the long render."""
+    turntable = cfg["turntable"]
+    count = turntable["preview_images"]
+    small = {**cfg, "turntable": {**turntable,
+                                  "short_edge": turntable["preview_short_edge"]}}
+    angles = [2 * math.pi * i / count for i in range(count)]
+    with tempfile.TemporaryDirectory() as tmp:
+        files = render_sequence(scene, small, read(scene, turntable), tmp, log, angles)
+        labels = [f"{math.degrees(a):.0f}°" for a in angles]
+        contact_sheet.compose(list(zip(labels, files)), path)
+    log(f"sheet: {path}")
+
+
 # === sequence and videos of the open project ===
 def render_turntable(scene: bpy.types.Scene, cfg: dict, project_folder: str, article: str,
-                     revision: str, log=print) -> list[str]:
+                     revision: str, log=print, overwrite: bool = True) -> list[str]:
     """Render the turntable set in the project: images into the sequence folder, videos
-    into the output folder. Returns the path of the videos."""
+    into the output folder. Goes on where an interrupted one stopped. `overwrite` False:
+    nothing to do if it is finished already. Returns the path of the videos."""
+    turntable, naming = cfg["turntable"], cfg["naming"]
     settings = read(scene, cfg["turntable"])
     fmt = _entry(cfg["output"]["formats"], "name", settings["format"], "Bildformat")
     names = {"article": article, "revision": revision, "camera": settings["camera"],
-             "background": settings["background"], "format": fmt["suffix"]}
-    folder = os.path.join(project_folder, cfg["folders"]["sequences"],
-                          cfg["naming"]["sequence_folder"].format(**names))
-    files = render_sequence(scene, cfg, settings, folder, log)
+                 "background": settings["background"], "format": fmt["suffix"]}
     output = os.path.join(project_folder, cfg["folders"]["output"])
+    videos = [os.path.join(output, naming["turntable_file"].format(video=v["suffix"],
+                                                                   **names))
+              for v in turntable["videos"]]
+    folder = os.path.join(project_folder, cfg["folders"]["sequences"],
+                              naming["sequence_folder"].format(**names))
+    unfinished = os.path.join(folder, STATE_FILE)
+    if (not overwrite and not os.path.isfile(unfinished)
+        and all(os.path.isfile(v) for v in videos)):
+        log("turntable: exists, skipped")
+        return []
+    images = [naming["sequence_file"].format(image=i)
+              for i in range(1, turntable["frames"] + 1)]
+    first = first_missing(folder, images, _state(scene, cfg, settings))
+    if first > 1:
+        log(f"turntable: continued at image {first}")
+    files = render_sequence(scene, cfg, settings, folder, log, first=first)
     os.makedirs(output, exist_ok=True)
-    videos = []
-    for video in cfg["turntable"]["videos"]:
-        name = cfg["naming"]["turntable_file"].format(video=video["suffix"], **names)
-        path = os.path.join(output, name)
+    for video, path in zip(turntable["videos"], videos):
         encode(files, path, video, cfg["turntable"]["fps"])
-        videos.append(path)
-        log(f"video: {name}")
+        log(f"video: {os.path.basename(path)}")
+    os.remove(unfinished)           # finished: the next one starts anew
     return videos

@@ -269,7 +269,8 @@ def _start_job(context, fields: dict, sheet: str | None = None) -> None:
     _job.update(process=job.start(bpy.data.filepath, data,
                                   str(folder / cfg["render"]["job_file"])),
                 log=str(log_path), progress=job.Progress("starting", 0, 0, ""),
-                cancelled=False, sheet=sheet, turntable="turntable" in fields)
+                cancelled=False, sheet=sheet, turntable="turntable" in fields
+                or "turntable_preview" in fields)
     bpy.app.timers.register(_poll_job, first_interval=1.0, persistent=True) 
 
 
@@ -290,7 +291,8 @@ class DISRENDER_OT_render(bpy.types.Operator):
         if properties.turntable:
             return (f"Eine Umdrehung des Produkts rendern "
                     f"({config.get()['turntable']['frames']} Bilder) und als Video "
-                    "speichern. Dauer meist > 1 h")
+                    "speichern. Dauer meist > 1 h. Ein abgebrochener Turntable "
+                    "wird fortgesetzt, wenn sich nichts geändert hat")
         return " ".join(cls.__doc__.split())        # docstring without line breaks
 
     @classmethod
@@ -352,6 +354,28 @@ class DISRENDER_OT_contact_sheet(bpy.types.Operator):
         return {"FINISHED"}
 
 
+# === turntable preview: a few angles as one image, before the long render ===
+class DISRENDER_OT_turntable_preview(bpy.types.Operator):
+    """Den Turntable aus einigen Winkeln klein rendern und als ein Bild zeigen, um
+    Rahmung und Hintergrund vor dem langen Rendern zu prüfen"""
+    bl_idname = "dis_render.turntable_preview"
+    bl_label = "Turntable-Vorschau"
+
+    @classmethod
+    def poll(cls, context):
+        return _can_start(context)
+
+    def execute(self, context):
+        cfg = config.get()
+        info = project.read_info(context.scene)
+        name = cfg["naming"]["turntable_preview_file"].format(**info)
+        sheet = str(Path(bpy.data.filepath).parent / name)
+        _start_job(context, {"turntable_preview": sheet,
+                             "samples": cfg["render"]["preview_samples"]}, sheet=sheet)
+        self.report({"INFO"}, "Turntable-Vorschau gestartet")
+        return {"FINISHED"}
+
+
 # === show the last contact sheet again (e.g. after closing its window) ===
 class DISRENDER_OT_show_contact_sheet(bpy.types.Operator):
     """Den letzten Kontaktabzug des Projekts in einem eigenen Fenster zeigen."""
@@ -373,7 +397,7 @@ class DISRENDER_OT_show_contact_sheet(bpy.types.Operator):
 
 _classes = (DISRENDER_OT_new_project, DISRENDER_OT_turn_product, DISRENDER_OT_render,
             DISRENDER_OT_contact_sheet, DISRENDER_OT_show_contact_sheet, 
-            DISRENDER_OT_cancel_render)
+            DISRENDER_OT_turntable_preview, DISRENDER_OT_cancel_render)
 
 
 def register():

@@ -28,6 +28,7 @@ cut_file = "{article}_{revision}_{background}_{camera}_Cut{format}.png"     # in
 # turntables: images in <folders.sequences>/<sequence_folder>, videos in the output folder; {video} = suffix of turntable.videos
 sequence_folder = "{background}_{camera}{format}"
 sequence_file = "{image:04d}.png"
+turntable_preview_file = "{article}_{revision}_Rotation_Preview.png"        # in the project folder
 turntable_file = "{article}_{revision}_{background}_{camera}_Rotation{format}{video}.mp4"
 sidecar_file = "{article}_{revision}.json"  # next to the project file: orientation, format, materials (D13)
 
@@ -131,6 +132,14 @@ name = "Transparent"
 index = 4
 auto_exposure = 0.54                # Blender exposure chosen so that the product's mean brightness (sRGB) reaches this
 
+# like Transparent, plus the product's shadow on the floor (DESIGN §10); not for the top view
+[[backgrounds]]
+name = "Transparent_Shadow"
+index = 0                           # any opaque background: only its shadow is seen
+auto_exposure = 0.54
+shadow = true
+edge_fade = [0.15, 0.08]            # shadow fades out over this share of width, height at the image edges
+
 [framing]
 target_size = 0.4                   # largest product dimension after normalisation (m)
 bottom = 0.09                       # lowest product point, fraction of image height (all but top view)
@@ -183,6 +192,8 @@ format = "16:9"                     # name in output.formats
 backgrounds = ["Grey", "Bright", "Blue"]    # choices in the panel; a video cannot be transparent
 width_max = 0.80                    # space the product needs during the whole turn,
 height_max = 0.75                   # centred in the image
+preview_images = 8                  # angles in the preview, evenly spaced
+preview_short_edge = 450            # px per preview image
 
 [[turntable.videos]]
 suffix = ""                         # full quality
